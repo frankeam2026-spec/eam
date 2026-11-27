@@ -511,7 +511,7 @@
   padding: 12px 14px;
   font-size: 14px;
   font-weight: 600;
-  background: var(--el-fill-color-light);
+  /*background: var(--el-fill-color-light);*/
   border-bottom: 1px solid #e1e6ef;
 }
 .inspection-route-panel > button {
@@ -730,7 +730,7 @@
   margin-left: 0;
 }
 .inspection-task-page .inspection-task-layout {
-  padding: 12px;
+  padding: 8px 8px 8px 0px;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr) 260px;
 }
@@ -759,6 +759,7 @@
   width: 176px;
   position: sticky;
   top: 0;
+  height:100%;
   max-height: 520px;
   overflow: auto;
 }

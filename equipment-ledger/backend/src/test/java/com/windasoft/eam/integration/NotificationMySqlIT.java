@@ -206,9 +206,16 @@ class NotificationMySqlIT {
   void multipleRulesNotifyFixedUsersOnceAndExposeSystemMessages() {
     policy("repair", List.of(rule("WAIT_DISPATCH", 1), rule("REPORT_UNCLAIMED", 1)), true);
     long id = repair("待派工");
+    assertTrue(repository.ids("repair", id - 1, 10).stream()
+        .anyMatch(candidate -> ((Number) candidate.get("id")).longValue() == id));
     reminders.scan("repair", 10001, id);
     reminders.scan("repair", 10001, id);
     assertEquals(4, count(id));
+    assertEquals(
+        2,
+        db.queryForObject(
+            "SELECT COUNT(*) FROM eam_notify_message WHERE object_id=? AND scene='WAIT_DISPATCH' AND subject LIKE '报修后未派单%'",
+            Integer.class, id));
     send(id, "SYSTEM");
     var list =
         inbox.list(10001, user, "notification", "all", "repair", "", "notification-test", 1, 20);

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RepairOrderStatus, ActivationStatus, LegacyRepairMaterialStatus } from '../statusCodes';
+import { PermissionAction } from '../permissionActions';
 import DepartmentText from './common/DepartmentText.vue';
 import WorkflowApproval from './workflow/WorkflowApproval.vue';
 import { enumLabel } from '../i18n';
@@ -45,6 +47,12 @@ const detail = ref<api.WorkflowDetail | null>(null),
   pageMode = ref<'detail' | 'process'>('detail');
 const order = computed(() => detail.value?.order),
   id = computed(() => String(route.params.id));
+const archiveReturn = computed(() => {
+  const equipmentId = route.query.equipmentArchive;
+  return typeof equipmentId === 'string' && /^\d+$/.test(equipmentId)
+    ? { name: 'equipment-history', params: { id: equipmentId } }
+    : undefined;
+});
 const picker = ref(false),
   pickerPurpose = ref<'dispatch' | 'transfer' | 'collaborators'>('dispatch'),
   dialog = ref('');
@@ -90,8 +98,8 @@ const legacyReferences = computed(() => {
     !r.processingResultId && r.processingResult ? `处理结果：${r.processingResult}` : '',
   ].filter(Boolean);
 });
-const faultNodes = computed(() => base.faultTypeData.filter((x) => x.status === '启用'));
-const faultCauses = computed(() => base.faultCauseData.filter((x) => x.status === '启用'));
+const faultNodes = computed(() => base.faultTypeData.filter((x) => x.status === ActivationStatus.ENABLED));
+const faultCauses = computed(() => base.faultCauseData.filter((x) => x.status === ActivationStatus.ENABLED));
 function requestMaterial() {
   router.push({
     name: 'inventory-requisition-detail',
@@ -101,7 +109,10 @@ function requestMaterial() {
 }
 const timelineEvents = computed(() => [...(detail.value?.events || [])].reverse());
 const canWork = computed(
-  () => detail.value?.canProcess && ['处理中', '挂起'].includes(order.value?.status || ''),
+  () =>
+    detail.value?.canProcess &&
+    (order.value?.status === RepairOrderStatus.PROCESSING ||
+      order.value?.status === RepairOrderStatus.SUSPENDED),
 );
 const availableMaterials = computed(() =>
   (detail.value?.materials || []).filter(
@@ -156,21 +167,21 @@ watch(
     materialPanel.value = false;
     if (!(await load())) return;
     if (
-      (route.query.mode === 'dispatch' || route.query.taskAction === '派工') &&
+      (route.query.mode === 'dispatch' || route.query.taskAction === PermissionAction.DISPATCH) &&
       detail.value?.canDispatch &&
-      order.value?.status === '待派工'
+      order.value?.status === RepairOrderStatus.PENDING_DISPATCH
     )
       openPicker('dispatch');
     if (
-      route.query.taskAction === '处理' &&
+      route.query.taskAction === PermissionAction.PROCESS &&
       detail.value?.canProcess &&
-      order.value?.status === '处理中'
+      order.value?.status === RepairOrderStatus.PROCESSING
     )
       await startProcess();
     if (
-      route.query.taskAction === '验收' &&
+      route.query.taskAction === PermissionAction.ACCEPT &&
       detail.value?.canAccept &&
-      order.value?.status === '待验收'
+      order.value?.status === RepairOrderStatus.PENDING_ACCEPTANCE
     )
       await openDialog('review');
   },
@@ -220,16 +231,15 @@ async function startProcess() {
   const requestedId = id.value;
   await Promise.all([base.load('故障类型'), base.load('故障原因')]);
   if (requestedId !== id.value || order.value !== r || !detail.value?.canProcess) return;
+  // 报修时也会保存故障类型。已有处理结果时才回显上次处理确认的故障类型。
+  const hasSavedProcessing = !!(r.processingResultId || r.processingResult);
   form.value = {
     ...detail.value?.processingFields,
     faultCauseId: r.faultCauseId || '',
-    faultTypeId: r.faultTypeId || '',
+    faultTypeId: hasSavedProcessing ? r.faultTypeId || '' : '',
     repairMethod: r.repairMethod || '自修',
     content: r.repairAction || '',
-    processingResultId:
-      r.processingResultId ||
-      (r.processingResult ? '' : detail.value?.results.find((x) => x.resolved)?.id) ||
-      '',
+    processingResultId: r.processingResultId || '',
     prevention: r.preventiveMeasures || '',
     collaborators: (r.collaborators || []).map((u) => ({ ...u })),
     attachments: (r.processAttachments || []).map((a) => ({ ...a })),
@@ -386,9 +396,9 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
       <div>
         <ElButton
           class="workflow-back"
-          :title="workspaceReturn(route.query.returnTo) ? tr('ui.equipment.text0418') : tr('ui.equipment.text1090')"
+          :title="archiveReturn ? tr('equipment.repair.backToArchive') : workspaceReturn(route.query.returnTo) ? tr('ui.equipment.text0418') : tr('ui.equipment.text1090')"
           :disabled="busy"
-          @click="router.push(workspaceReturn(route.query.returnTo) || { name: 'repairs' })"
+          @click="router.push(archiveReturn || workspaceReturn(route.query.returnTo) || { name: 'repairs' })"
           native-type="button"
           ><AppIcon name="Left" />{{ tr('ui.equipment.text0208') }}</ElButton
         ><strong>{{ pageMode === 'process' ? tr('ui.equipment.text1091') : tr('ui.equipment.text1056') }}</strong
@@ -407,7 +417,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
           {{ tr('ui.equipment.text1092') }}
         </ElButton>
         <ElButton
-          v-if="detail.canDispatch && order.status === '待派工'"
+          v-if="detail.canDispatch && order.status === RepairOrderStatus.PENDING_DISPATCH"
           class=""
           @click="openPicker('dispatch')"
           type="primary"
@@ -415,7 +425,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
           {{ tr('ui.equipment.text1053') }}
         </ElButton>
         <ElButton
-          v-if="detail.canProcess && order.status === '处理中'"
+          v-if="detail.canProcess && order.status === RepairOrderStatus.PROCESSING"
           class=""
           @click="startProcess"
           type="primary"
@@ -423,7 +433,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
           {{ tr('ui.equipment.text0766') }}
         </ElButton>
         <ElButton
-          v-if="detail.canProcess && order.status === '挂起'"
+          v-if="detail.canProcess && order.status === RepairOrderStatus.SUSPENDED"
           class=""
           @click="openDialog('resume')"
           type="primary"
@@ -431,14 +441,14 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
           {{ tr('ui.equipment.text0422') }}
         </ElButton>
         <ElButton
-          v-if="canWork && order.status === '处理中'"
+          v-if="canWork && order.status === RepairOrderStatus.PROCESSING"
           class=""
           @click="openDialog('suspend')"
         >
           {{ tr('ui.equipment.text0421') }}
         </ElButton>
         <ElButton
-          v-if="canWork || (detail.canDispatch && order.status === '待接单')"
+          v-if="canWork || (detail.canDispatch && order.status === RepairOrderStatus.PENDING_CLAIM)"
           class=""
           @click="openPicker('transfer')"
         >
@@ -454,7 +464,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
           {{ tr('ui.equipment.text1095') }}
         </ElButton>
         <ElButton
-          v-if="detail.canAccept && order.status === '待验收'"
+          v-if="detail.canAccept && order.status === RepairOrderStatus.PENDING_ACCEPTANCE"
           class=""
           @click="openDialog('review')"
           type="primary"
@@ -672,7 +682,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
             <h3>{{ tr('ui.equipment.text1112') }}</h3>
             <div>
               <ElButton
-                v-if="pageMode === 'process' && canWork && order.status === '处理中'"
+                v-if="pageMode === 'process' && canWork && order.status === RepairOrderStatus.PROCESSING"
                 class=""
                 :disabled="busy"
                 @click="openReplacement"
@@ -730,7 +740,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
         <ol class="workflow-timeline">
           <li v-for="event in timelineEvents" :key="event.id">
             <div class="event-title">
-              <strong>{{ event.action }}</strong
+              <strong>{{ enumLabel('action', event.action) }}</strong
               ><span>{{ event.actor }}</span
               ><time>{{ event.time }}</time>
             </div>
@@ -826,7 +836,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
           ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0145') }}</div></template
           ><template #default="{ row: item, $index: tableRowIndex }">
             <ElButton
-              v-if="item.status === '待出库' && canWork"
+              v-if="item.status === LegacyRepairMaterialStatus.PENDING_ISSUE && canWork"
               class="text-action"
               :disabled="busy"
               @click="run('cancelMaterial', { materialId: item.id })"

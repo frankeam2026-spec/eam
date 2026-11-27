@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.windasoft.eam.common.LocalizedArgumentException;
 import com.windasoft.eam.dto.common.*;
+import com.windasoft.eam.dto.experience.EquipmentTaskSummary;
 import com.windasoft.eam.dto.inspection.InspectionStandardCandidate;
 import com.windasoft.eam.dto.system.PermissionScope;
 import com.windasoft.eam.domain.inspection.InspectionTaskStatus;
@@ -307,6 +308,24 @@ public class InspectionListRepository {
 
   public long count(Selection selection) {
     return lists.count(selection.from(), selection.predicate());
+  }
+
+  /** 周期任务可能关联多台设备，按关系表筛选，沿用列表的查看及任务参与人权限。 */
+  public List<EquipmentTaskSummary> equipmentTaskSummaries(
+      long tenant, long user, long equipmentId, String taskKind, PermissionScope read) {
+    var selected = select(tenant, user, taskKind + "-tasks", read, read, false, null,
+        ListQuery.from(Map.of()),
+        SqlPredicate.of("""
+            EXISTS (SELECT 1 FROM eam_inspection_task_equipment device
+                    WHERE device.tenant_id=t.tenant_id AND device.task_id=t.id
+                      AND device.equipment_id=?)
+            """, equipmentId), null);
+    return lists.project(
+        EquipmentTaskSummaryProjection.COLUMNS + ",t.kind,t.expires_at",
+        selected.from(), selected.predicate(),
+        (row, index) -> EquipmentTaskSummaryProjection.row(row, json, row.getString("kind"),
+            Objects.toString(row.getObject("created_at")).replace('T', ' '),
+            Objects.toString(row.getObject("expires_at", LocalDateTime.class), "")));
   }
 
   public List<Map<String, Object>> page(Selection selection, ListQuery query) {

@@ -56,6 +56,16 @@ public final class KnowledgeViews {
 
   public record CaseCreated(String id, long rowVersion) {}
 
+  public record Citation(
+      String chunkId,
+      String documentId,
+      String versionId,
+      String title,
+      Integer pageNo,
+      String excerpt,
+      Boolean hasOriginal,
+      String repairOrderId) {}
+
   public record IndexCandidate(
       long id,
       long tenantId,

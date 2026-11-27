@@ -1,4 +1,4 @@
-<script setup lang="ts">import { tr } from '../i18n';
+<script setup lang="ts">import { enumLabel, tr } from '../i18n';
 import { normalizePageSize } from '../utils/pagination';
 
 import AppListToolbar from './common/AppListToolbar.vue';
@@ -426,7 +426,7 @@ type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
               class="queue-kind"
               :class="{ selected: module === group.key && kind === item.kind }"
               @click="selectCategory(group.key, item.kind)"
-              ><span>{{ item.kind }}</span
+              ><span>{{ enumLabel('status', item.kind) }}</span
               ><b>{{ item.count }}</b></ElButton
             >
           </section>
@@ -516,9 +516,7 @@ type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
                     type="primary"
                     link
                     >{{ row.orderNo }}</ElButton
-                  ><span v-else-if="col === 'kind'" class="task-kind" :class="row.module">{{
-                    row.kind
-                  }}</span
+                  ><span v-else-if="col === 'kind'" class="task-kind" :class="row.module">{{ enumLabel('status', row.kind) }}</span
                   ><span v-else-if="col === 'title'" class="task-description" :title="row.title">{{
                     row.title
                   }}</span
@@ -543,7 +541,7 @@ type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
                     type="primary"
                     link
                     >{{
-                      projected || tab === 'completed' ? tr('ui.equipment.text0206') : inbox.actionName(row)
+                      projected || tab === 'completed' ? tr('ui.equipment.text0206') : inbox.actionLabel(row)
                     }}</ElButton
                   >
                 </template></ElTableColumn
@@ -569,12 +567,12 @@ type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
               >
                 <div>
                   <span class="notice-dot" :class="{ read: Number(row.isRead) }"></span
-                  ><strong>{{ inbox.moduleName(row.module) }} · {{ row.kind }}</strong
+                  ><strong>{{ inbox.moduleName(row.module) }} · {{ enumLabel('status', row.kind) }}</strong
                   ><time>{{ formatDateTime(row.time) }}</time>
                 </div>
                 <p>
                   {{ row.title
-                  }}<template v-if="!row.title.includes(row.kind)"> · {{ row.kind }}</template>
+                  }}<template v-if="!row.title.includes(enumLabel('status', row.kind))"> · {{ enumLabel('status', row.kind) }}</template>
                 </p>
                 <footer>
                   <span>{{ row.orderNo }} · {{ row.equipmentName }}</span

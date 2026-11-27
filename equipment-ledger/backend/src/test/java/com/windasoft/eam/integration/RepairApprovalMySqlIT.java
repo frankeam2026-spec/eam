@@ -4,8 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.windasoft.eam.common.workflow.WorkflowExpression;
+import com.windasoft.eam.controller.repair.RepairOrderController;
+import com.windasoft.eam.domain.repair.RepairCandidateStatus;
+import com.windasoft.eam.domain.repair.RepairOrderStatus;
 import com.windasoft.eam.domain.system.PermissionAction;
 import com.windasoft.eam.dto.knowledge.AiBusinessPlan;
 import com.windasoft.eam.dto.repair.RepairAssistantRequest;
@@ -24,6 +28,7 @@ import com.windasoft.eam.repository.repair.RepairCollaboratorRepository;
 import com.windasoft.eam.repository.repair.RepairInboxRepository;
 import com.windasoft.eam.repository.repair.RepairMaterialRepository;
 import com.windasoft.eam.repository.repair.RepairOrderRepository;
+import com.windasoft.eam.repository.repair.RepairOrderMapper;
 import com.windasoft.eam.repository.repair.RepairUploadRepository;
 import com.windasoft.eam.repository.repair.RepairWorkflowRepository;
 import com.windasoft.eam.repository.system.AuthorizationRepository;
@@ -234,6 +239,13 @@ class RepairApprovalMySqlIT {
             n(i, "id"),
             actor);
     runtime.act(n(i, "id"), task, n(i, "row_version"), approve, "测试意见");
+  }
+
+  @Test
+  void generatesUppercaseWorkOrderNumberAndPersistsIt() {
+    var result = orders.create(form());
+    assertTrue(result.orderNo().matches("WX-[0-9]{6}-[0-9]{4,}"), result.orderNo());
+    assertEquals(result.orderNo(), repairs.find(10001, Long.parseLong(result.id())).getOrderNo());
   }
 
   @Test
@@ -462,6 +474,43 @@ class RepairApprovalMySqlIT {
   @Autowired EquipmentSpareRepository spares;
   @Autowired RepairRelationsService relationService;
   @Autowired RepairQueryService repairQueries;
+  @Autowired RepairOrderController repairController;
+  @Autowired RepairOrderMapper repairMapper;
+
+  @Test
+  void repairListOffersClaimOnlyToCurrentCandidatesAndClearsTheFlagAfterClaim() throws Exception {
+    long mine = create(), other = create();
+    db.update(
+        "UPDATE eam_repair_order SET status=? WHERE tenant_id=10001 AND id IN (?,?)",
+        RepairOrderStatus.PENDING_CLAIM.code(), mine, other);
+    candidates.addCandidate(993112081L, 10001, mine, 73001);
+    candidates.addCandidate(993112082L, 10001, other, 73002);
+    candidates.addCandidate(993112083L, 10002, other, 73001);
+    var params = Map.of("keyword", "QA-APPROVAL", "size", "20");
+
+    long before = counter("Com_select");
+    var projected = repairMapper.selectListPage(
+        new Page<>(1, 20, false),
+        new LambdaQueryWrapper<RepairOrder>()
+            .eq(RepairOrder::getTenantId, 10001)
+            .in(RepairOrder::getId, mine, other),
+        actor, RepairOrderStatus.PENDING_CLAIM.code(), RepairCandidateStatus.PENDING_CLAIM.code());
+    assertEquals(1, counter("Com_select") - before);
+    assertEquals(2, projected.getRecords().size());
+
+    var page = repairController.list(params);
+    var rows = page.data().stream().filter(row -> row.canClaim()).map(row -> row.id()).toList();
+    assertEquals(List.of(Long.toString(mine)), rows);
+    assertTrue(page.data().stream().anyMatch(row -> row.id().equals(Long.toString(other)) && !row.canClaim()));
+    assertEquals(2, page.page().total());
+
+    repairWorkflow.action(mine, repairs.find(10001, mine).getRowVersion(),
+        json.readTree("{\"action\":\"claim\"}"));
+    var refreshed = repairController.list(params).data().stream()
+        .filter(row -> row.id().equals(Long.toString(mine))).findFirst().orElseThrow();
+    assertEquals(RepairOrderStatus.PROCESSING.code(), refreshed.status());
+    assertFalse(refreshed.canClaim());
+  }
 
   @Test
   void candidateClaimKeepsTenantAndUsesOneAtomicUpdate() {

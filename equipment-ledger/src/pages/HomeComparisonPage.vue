@@ -693,7 +693,7 @@ onUnmounted(() => {
                       link
                       :disabled="editing"
                       @click="openTask(row, true)"
-                      >{{ row.source ? inbox.actionName(row.source) : tr('ui.equipment.text0206') }}</ElButton
+                      >{{ row.source ? inbox.actionLabel(row.source) : tr('ui.equipment.text0206') }}</ElButton
                     ></template
                   ></ElTableColumn
                 >

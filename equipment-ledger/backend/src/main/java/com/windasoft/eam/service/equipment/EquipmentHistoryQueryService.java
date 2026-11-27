@@ -1,21 +1,32 @@
 package com.windasoft.eam.service.equipment;
 
 import com.windasoft.eam.domain.system.PermissionAction;
+import com.windasoft.eam.common.LocalizedArgumentException;
+import com.windasoft.eam.dto.common.PageResult.Page;
 import com.windasoft.eam.dto.equipment.EquipmentHistoryView;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory.Period;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory.Range;
 import com.windasoft.eam.dto.equipment.EquipmentView;
+import com.windasoft.eam.dto.system.PermissionScope;
 import com.windasoft.eam.entity.equipment.Equipment;
 import com.windasoft.eam.entity.equipment.EquipmentHistory;
 import com.windasoft.eam.repository.equipment.EquipmentHistoryRepository;
 import com.windasoft.eam.repository.repair.RepairQueryRepository;
+import com.windasoft.eam.repository.repair.RepairQueryRepository.EquipmentArchiveScope;
 import com.windasoft.eam.service.system.AuthContext;
 import com.windasoft.eam.service.system.PermissionService;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/** 设备履历用例：协调维修、生命周期事件和已安装备件三个数据来源。 */
 /** 设备履历用例：聚合历史事件、维修和已安装备件等数据，不改变业务记录。 */
 @Service
 public class EquipmentHistoryQueryService {
@@ -40,8 +51,14 @@ public class EquipmentHistoryQueryService {
 
   @Transactional(readOnly = true)
   public EquipmentHistoryView history(Equipment equipment, EquipmentView equipmentView) {
+    return history(equipment, equipmentView, true);
+  }
+
+  /** 旧调用方默认获取完整维修履历，设备档案页面在打开维修页签时独立查询。 */
+  @Transactional(readOnly = true)
+  public EquipmentHistoryView history(Equipment equipment, EquipmentView equipmentView, boolean includeRepairs) {
     var repairHistory =
-        repairs.historyByEquipment(
+        includeRepairs ? repairs.historyByEquipment(
                 auth.tenantId(), equipment.getId(), equipment.getEquipmentCode())
             .stream()
             .filter(
@@ -64,7 +81,7 @@ public class EquipmentHistoryQueryService {
                         Map.entry("person", safe(row.getAssignee())),
                         Map.entry("status", safe(row.getStatus())),
                         Map.entry("result", safe(row.getRepairAction()))))
-            .toList();
+            .toList() : List.<Map<String, Object>>of();
 
     var records =
         history.list(auth.tenantId(), equipment.getId()).stream()
@@ -78,6 +95,46 @@ public class EquipmentHistoryQueryService {
         records.stream().filter(row -> "MAINTENANCE".equals(row.get("type"))).toList(),
         records.stream().filter(row -> "INSPECTION".equals(row.get("type"))).toList(),
         records.stream().filter(row -> "SPARE_CHANGE".equals(row.get("type"))).toList());
+  }
+
+  /** 同一报修日期范围用于明细和两份分布，授权范围先于统计和分页应用。 */
+  @Transactional(readOnly = true)
+  public EquipmentRepairHistory repairHistory(
+      Equipment equipment, Range range, LocalDate start, LocalDate end, int page, int size) {
+    if (page < 1 || size < 1 || size > 100) {
+      throw new LocalizedArgumentException("server.common.message0003");
+    }
+    LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+    var period = switch (range) {
+      case RECENT -> new Period(range, today.minusMonths(12), today, "reportedAt");
+      case ALL -> new Period(range, null, null, "reportedAt");
+      case CUSTOM -> {
+        if (start == null || end == null || end.isBefore(start) || end.isAfter(today)) {
+          throw new LocalizedArgumentException("server.experience.message0010");
+        }
+        yield new Period(range, start, end, "reportedAt");
+      }
+    };
+    PermissionScope read;
+    try {
+      read = permissions.repair(PermissionAction.VIEW.code());
+    } catch (ResponseStatusException denied) {
+      if (denied.getStatusCode() != HttpStatus.FORBIDDEN) {
+        throw denied;
+      }
+      // 与原履历相同：无维修查看授权时，已接单人员仍能查看自己的工单。
+      read = new PermissionScope(false, null, Set.of(), false);
+    }
+    var scope = new EquipmentArchiveScope(auth.tenantId(), auth.userId(), equipment.getId(),
+        equipment.getEquipmentCode(), read, period);
+    var rows = repairs.equipmentArchivePage(scope, page, size);
+    var data = rows.getRecords().stream().map(row -> new EquipmentRepairHistory.Row(
+        row.getId().toString(), safe(row.getOrderNo()),
+        row.getReportedAt() == null ? "" : row.getReportedAt().toString(),
+        safe(row.getDescription()), safe(row.getAssignee()), safe(row.getStatus()),
+        safe(row.getRepairAction()))).toList();
+    return new EquipmentRepairHistory(period, data, new Page(page, size, rows.getTotal()),
+        repairs.equipmentFaultDistribution(scope, false), repairs.equipmentFaultDistribution(scope, true));
   }
 
   private static Map<String, Object> historyRow(EquipmentHistory event) {

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.windasoft.eam.common.LocalizedArgumentException;
 import com.windasoft.eam.dto.common.*;
+import com.windasoft.eam.dto.experience.EquipmentTaskSummary;
 import com.windasoft.eam.dto.knowledge.AiBusinessCatalog;
 import com.windasoft.eam.dto.maintenance.MaintenanceAssistantRequest;
 import com.windasoft.eam.dto.maintenance.MaintenanceAssistantResult;
@@ -20,6 +21,8 @@ import com.windasoft.eam.repository.common.*;
 import com.windasoft.eam.repository.knowledge.AiBusinessFilters;
 import com.windasoft.eam.repository.knowledge.AiBusinessQueryRepository;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import org.springframework.stereotype.Repository;
 
@@ -43,6 +46,19 @@ public class MaintenanceListRepository {
     return page(selected, query).stream()
         .map(row -> MaintenanceTaskRepository.taskData(row, json))
         .toList();
+  }
+
+  /** 保养任务直接归属一台设备；复用任务列表的参与人授权，只读取档案所需字段。 */
+  public List<EquipmentTaskSummary> equipmentTaskSummaries(
+      long tenant, long user, long equipmentId, PermissionScope read) {
+    var selected = select(tenant, user, "tasks", read, false, null, ListQuery.from(Map.of()),
+        SqlPredicate.of("t.equipment_id=?", equipmentId), null);
+    return lists.project(
+        EquipmentTaskSummaryProjection.COLUMNS + ",t.expires_date",
+        selected.from(), selected.predicate(),
+        (row, index) -> EquipmentTaskSummaryProjection.row(row, json, "maintenance",
+            Objects.toString(row.getObject("created_at", LocalDateTime.class)).replace('T', ' '),
+            Objects.toString(row.getObject("expires_date", LocalDate.class), "")));
   }
 
   private AssistantReadSource assistantSource(Selection selected) {

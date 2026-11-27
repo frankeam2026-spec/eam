@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MaintenanceTaskStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import ReminderPolicyField from './common/ReminderPolicyField.vue';
 import { isDepartmentCustomColumn } from '../businessConfig';
@@ -146,7 +147,7 @@ const advancedFields = computed<FilterField[]>(() =>
             : 'text',
       dateOnly: ['dueDate', 'expiresDate'].includes(key!),
       ...(key === 'status'
-        ? { options: ['待执行', '执行中', '挂起', '待验收', '已完成', '已作废', '过期作废'] }
+        ? { options: [MaintenanceTaskStatus.PENDING, MaintenanceTaskStatus.IN_PROGRESS, MaintenanceTaskStatus.SUSPENDED, MaintenanceTaskStatus.PENDING_ACCEPTANCE, MaintenanceTaskStatus.COMPLETED, MaintenanceTaskStatus.CANCELLED, MaintenanceTaskStatus.EXPIRED_CANCELLED] }
         : {}),
     }))
     .concat(extensionFilters.value),
@@ -1134,7 +1135,7 @@ async function openTaskBatch(action: 'delete' | 'postpone' | 'accept') {
   if (!rows) return;
   const invalid = rows.find((task) =>
     action === 'accept'
-      ? task.status !== '待验收' || !task.canAccept
+      ? task.status !== MaintenanceTaskStatus.PENDING_ACCEPTANCE || !task.canAccept
       : action === 'postpone'
         ? !task.canPostpone
         : !task.canDelete,
@@ -1357,7 +1358,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                 (row) =>
                   !(
                     !(row as MaintenanceTask).canAccept ||
-                    (row as MaintenanceTask).status !== '待验收'
+                    (row as MaintenanceTask).status !== MaintenanceTaskStatus.PENDING_ACCEPTANCE
                   )
               "
               :sortable="true"
@@ -1455,10 +1456,12 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                       link
                       >{{
                         (row as MaintenanceTask).canExecute &&
-                        [tr('ui.equipment.text0303'), tr('ui.equipment.text0304'), tr('ui.equipment.text0421')].includes((row as MaintenanceTask).status)
+                        [MaintenanceTaskStatus.PENDING, MaintenanceTaskStatus.IN_PROGRESS, MaintenanceTaskStatus.SUSPENDED].some(
+                          (status) => status === (row as MaintenanceTask).status,
+                        )
                           ? tr('ui.equipment.text0766')
                           : (row as MaintenanceTask).canAccept &&
-                              (row as MaintenanceTask).status === '待验收'
+                              (row as MaintenanceTask).status === MaintenanceTaskStatus.PENDING_ACCEPTANCE
                             ? tr('ui.equipment.text0763')
                             : tr('ui.equipment.text0206')
                       }}</ElButton

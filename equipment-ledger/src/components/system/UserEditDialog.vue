@@ -1,5 +1,6 @@
 <script setup lang="ts">import { tr } from '../../i18n';
 
+import { ActivationStatus } from '../../statusCodes';
 import { ref } from 'vue';
 import {
   ElForm,
@@ -110,7 +111,7 @@ defineExpose({
             :key="role.id"
             :label="role.name"
             :value="role.id"
-            :disabled="role.status !== '启用'" /></ElSelect
+            :disabled="role.status !== ActivationStatus.ENABLED" /></ElSelect
         ><span v-else>{{ roleText || tr('ui.equipment.text1610') }}</span></AppFormField
       >
     </ElForm>

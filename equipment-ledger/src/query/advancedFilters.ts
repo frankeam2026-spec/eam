@@ -1,3 +1,4 @@
+import { ActivationStatus } from '../statusCodes';
 import { tr } from '../i18n';
 import { formatOrganizationPath } from '../utils/organizationPath';
 import type { TreeSelectNode } from '../components/TreeSelect.vue';
@@ -46,7 +47,7 @@ export function filterTreeOptions(field: FilterField): FilterTreeOption[] {
           id: node.id,
           label: field.pathValue ? names.join(' > ') : node.name,
           output: node.value ?? (field.pathValue ? names.join(' · ') : node.name),
-          disabled: !!node.disabled || node.status === '停用',
+          disabled: !!node.disabled || node.status === ActivationStatus.DISABLED,
           children: branch(node.id, names, new Set([...visited, node.id])),
         };
       });

@@ -1,6 +1,6 @@
 import { request, requestFile } from './api';
-export type ImportState =
-  'VALIDATING' | 'INVALID' | 'READY' | 'IMPORTING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED';
+import type { ImportBatchStatus } from './statusCodes';
+export type ImportState = ImportBatchStatus;
 export type ImportBatch = {
   id: string;
   state: ImportState;

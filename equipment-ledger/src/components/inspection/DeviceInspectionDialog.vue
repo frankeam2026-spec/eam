@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { InspectionTaskStatus } from '../../statusCodes';
 import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElButton, ElInput, ElAlert, ElTableColumn } from 'element-plus';
@@ -138,7 +139,12 @@ function select(rows: SelectorRow[]) {
         ><template #default="{ row }">
           <ElButton
             v-if="
-              row.canExecute && ['待执行', '已过期', '审核不通过', '未开始'].includes(row.status)
+              row.canExecute && [
+                InspectionTaskStatus.PENDING,
+                InspectionTaskStatus.EXPIRED,
+                InspectionTaskStatus.REVIEW_REJECTED,
+                InspectionTaskStatus.NOT_STARTED,
+              ].some((status) => status === row.status)
             "
             type="primary"
             link
@@ -154,7 +160,7 @@ function select(rows: SelectorRow[]) {
               router.push({ name: 'inspection-task', params: { id: row.id } });
             "
             >{{
-              tr(row.canExecute && row.status === '执行中' ? 'staff.continue' : 'staff.view')
+              tr(row.canExecute && row.status === InspectionTaskStatus.IN_PROGRESS ? 'staff.continue' : 'staff.view')
             }}</ElButton
           >
         </template></ElTableColumn

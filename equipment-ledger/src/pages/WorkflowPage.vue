@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { WorkflowTemplateStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { tr } from '../i18n';
 import { computed, onMounted, onBeforeUnmount, nextTick, inject, ref, watch, type Ref } from 'vue';
@@ -777,7 +778,7 @@ onMounted(async () => {
           ><AppIcon name="Left"
         /></ElButton>
         <h2>{{ readonly ? '查看流程' : '流程设计' }}</h2>
-        <ElTag v-if="form.state === 'PUBLISHED'">{{ tr('workflow.ui.038') }}</ElTag
+        <ElTag v-if="form.state === WorkflowTemplateStatus.PUBLISHED">{{ tr('workflow.ui.038') }}</ElTag
         ><ElTag type="info">{{ form.id ? form.name : '新建流程' }}</ElTag
         ><span class="workflow-company">{{
           companies.find((c) => c.id === form?.companyId)?.name

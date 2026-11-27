@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ActivationStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { tr, enumLabel } from '../i18n';
 
@@ -64,13 +65,13 @@ const emit = defineEmits<{
 const { categoryData, locationData, unitData, useStateData, sourceData } =
   storeToRefs(useBaseDataStore());
 const categoryTreeOptions = computed(() =>
-  categoryData.value.filter((x) => x.status === '启用').map((x) => ({ ...x, value: x.id })),
+  categoryData.value.filter((x) => x.status === ActivationStatus.ENABLED).map((x) => ({ ...x, value: x.id })),
 );
 const locationTreeOptions = computed(() => {
   const companyId =
     departmentCompany(resolvedDepartment.value?.id || '')?.id || editing.value?.companyOrgId;
   return locationData.value
-    .filter((x) => x.status === '启用' && (!companyId || !x.companyId || x.companyId === companyId))
+    .filter((x) => x.status === ActivationStatus.ENABLED && (!companyId || !x.companyId || x.companyId === companyId))
     .map((x) => ({ ...x, value: x.id }));
 });
 const locationValue = computed({
@@ -260,7 +261,7 @@ const departmentNodes = computed(() => {
       disabled: true,
       code: '',
       manager: '',
-      status: '启用',
+      status: ActivationStatus.ENABLED,
     });
   }
   return nodes;
@@ -554,7 +555,7 @@ function relationSaved(record: EquipmentRecord) {
                           :placeholder="tr('ui.equipment.text0096')"
                           clearable
                           ><ElOption
-                            v-for="item in unitData.filter((x) => x.status === '启用')"
+                            v-for="item in unitData.filter((x) => x.status === ActivationStatus.ENABLED)"
                             :key="item.id"
                             :label="item.name"
                             :value="item.id" /></ElSelect
@@ -665,7 +666,7 @@ function relationSaved(record: EquipmentRecord) {
                           :placeholder="tr('ui.equipment.text0096')"
                           clearable
                           ><ElOption
-                            v-for="item in useStateData.filter((x) => x.status === '启用')"
+                            v-for="item in useStateData.filter((x) => x.status === ActivationStatus.ENABLED)"
                             :key="item.id"
                             :label="item.name"
                             :value="item.id" /></ElSelect></AppFormField
@@ -695,7 +696,7 @@ function relationSaved(record: EquipmentRecord) {
                           :placeholder="tr('ui.equipment.text0096')"
                           clearable
                           ><ElOption
-                            v-for="item in sourceData.filter((x) => x.status === '启用')"
+                            v-for="item in sourceData.filter((x) => x.status === ActivationStatus.ENABLED)"
                             :key="item.id"
                             :label="item.name"
                             :value="item.id" /></ElSelect></label
@@ -991,7 +992,7 @@ function relationSaved(record: EquipmentRecord) {
 .equipment-editor .editor-head {
   min-height: 50px;
   height: auto;
-  padding: 12px 16px;
+  padding: 8px 16px;
 }
 .editor-identity {
   min-width: 0;

@@ -3,6 +3,7 @@ package com.windasoft.eam.service.knowledge;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import com.windasoft.eam.domain.system.PermissionAction;
+import com.windasoft.eam.dto.knowledge.KnowledgeViews.Citation;
 import com.windasoft.eam.dto.system.PermissionScope;
 import com.windasoft.eam.repository.knowledge.KnowledgeSearchRepository;
 import com.windasoft.eam.service.system.*;
@@ -31,6 +32,8 @@ class KnowledgeRetrievalServiceTest {
     assertTrue(s.retrieve("question").isEmpty());
   }
   @Test void revokedSourceFailsFinalRecheck(){
-    var s=service();assertThrows(IllegalStateException.class,()->s.recheck(List.of(Map.of("chunkId","100"))));
+    var source = new Citation("100", "8", "9", "Manual", 1, "excerpt", true, null);
+    var s = service();
+    assertThrows(IllegalStateException.class, () -> s.recheck(List.of(source)));
   }
 }

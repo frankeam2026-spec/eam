@@ -3,7 +3,11 @@ import { defineComponent, computed } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createRouter, createMemoryHistory, matchedRouteKey } from 'vue-router';
 import { shallowMount, flushPromises } from '@vue/test-utils';
+import { ElMessageBox } from 'element-plus';
 import EquipmentLedgerPage from '../pages/EquipmentLedgerPage.vue';
+import EquipmentEditor from '../components/EquipmentEditor.vue';
+import BusinessFields from '../components/business/BusinessFields.vue';
+import TreeSelect from '../components/TreeSelect.vue';
 import AppPagination from '../components/common/AppPagination.vue';
 import ListSearchInput from '../components/common/ListSearchInput.vue';
 import { useAuthStore } from '../stores/auth';
@@ -27,7 +31,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function mountList() {
+async function mountList(startPath = '/equipment') {
   const pinia = createPinia();
   setActivePinia(pinia);
   const auth = useAuthStore();
@@ -44,9 +48,12 @@ async function mountList() {
   auth.grantedActions = { equipment: ['查看'] };
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/equipment', name: 'equipment', component: EquipmentLedgerPage }],
+    routes: [
+      { path: '/equipment', name: 'equipment', component: EquipmentLedgerPage },
+      { path: '/equipment/new', name: 'equipment-new', component: EquipmentLedgerPage },
+    ],
   });
-  await router.push('/equipment');
+  await router.push(startPath);
   await router.isReady();
   const wrapper = shallowMount(EquipmentLedgerPage, {
     global: {
@@ -55,6 +62,8 @@ async function mountList() {
       renderStubDefaultSlot: true,
       stubs: {
         AppBusinessTable: tableStub,
+        EquipmentEditor: startPath === '/equipment',
+        BusinessFields: startPath === '/equipment',
         ElTableColumn: { template: '<span />' },
         ElButton: { template: '<button><slot /></button>' },
       },
@@ -64,7 +73,59 @@ async function mountList() {
   await flushPromises();
   return wrapper;
 }
+describe('new equipment departure guard', () => {
+  it.each([false, true])(
+    'leaves the department blank and guards only actual changes (manual selection: %s)',
+    async (selectDepartment) => {
+      vi.spyOn(api, 'listEquipment').mockResolvedValue(result);
+      const active = { code: '', manager: '', status: '启用' } as const;
+      vi.spyOn(api, 'equipmentBatchOptions').mockResolvedValue({
+        departments: [
+          { ...active, id: 'c1', name: 'Company', type: '公司', parentId: '' },
+          { ...active, id: 'd1', name: 'Department', type: '部门', parentId: 'c1' },
+        ],
+        users: [],
+      });
+      const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('close');
+      const wrapper = await mountList('/equipment/new');
+      const editor = wrapper.findComponent(EquipmentEditor);
+      const department = editor.findAllComponents(TreeSelect).find((select) =>
+        select.props('nodes').some((node) => node.id === 'd1'),
+      )!;
+      const cancel = () =>
+        editor.findAll('button').find((button) => button.text() === '取消')!.trigger('click');
+      expect(department.props('modelValue')).toBe('');
+      if (selectDepartment) {
+        department.vm.$emit('update:modelValue', 'd1');
+        expect(editor.props('modelValue')).toMatchObject({ departmentOrgId: 'd1', company: 'Company' });
+        await cancel();
+        await flushPromises();
+        expect(confirm).toHaveBeenCalledOnce();
+        expect(wrapper.vm.$route.name).toBe('equipment-new');
+        department.vm.$emit('update:modelValue', '');
+        confirm.mockClear();
+      }
+      await cancel();
+      await flushPromises();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(wrapper.vm.$route.name).toBe('equipment');
+    },
+  );
+});
 describe('equipment ledger query feedback', () => {
+  it('renders a linked device only as its own list row', async () => {
+    const child = { ...row, id: '2', code: 'EQ-2', name: 'Test child' };
+    const parent = {
+      ...row,
+      children: [{ equipmentId: child.id, code: child.code, name: child.name, brand: '', model: '' }],
+    };
+    vi.spyOn(api, 'listEquipment').mockResolvedValue({ ...result, data: [parent, child] });
+    const wrapper = await mountList();
+    const tableRows = wrapper.findComponent({ name: 'AppBusinessTable' }).props('rows');
+    expect(tableRows).toEqual([{ ...parent, children: undefined }, child]);
+    expect(parent.children[0]?.equipmentId).toBe(child.id);
+  });
+
   it('uses server pagination with 20 rows and distinguishes applied-query emptiness', async () => {
     const read = vi
       .spyOn(api, 'listEquipment')

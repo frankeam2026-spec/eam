@@ -1,5 +1,8 @@
 package com.windasoft.eam.repository.system;
 
+import com.windasoft.eam.domain.inspection.InspectionTaskStatus;
+import com.windasoft.eam.domain.maintenance.MaintenanceTaskStatus;
+import com.windasoft.eam.domain.repair.RepairOrderStatus;
 import java.time.*;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,8 +15,27 @@ public class ReminderRepository {
   static String table(String module){return switch(module){case "repair"->"eam_repair_order";case "inspection"->"eam_inspection_task";case "maintenance"->"eam_maintenance_task";default->throw new IllegalArgumentException();};}
   public List<Map<String,Object>> ids(String module,long after,int size) {
     String kind=module.equals("inspection")?"t.kind":"'"+module+"'";
-    String states=module.equals("repair")?"'待派工','待接单','处理中','待验收'":"'未开始','待执行','执行中','已过期','待审核','待验收','过期作废'";
-    return db.queryForList("SELECT t.tenant_id,t.id FROM "+table(module)+" t WHERE t.id>? AND t.deleted=0 AND t.status IN ("+states+") AND EXISTS(SELECT 1 FROM eam_notify_policy p WHERE p.tenant_id=t.tenant_id AND p.business_kind="+kind+" AND p.enabled=1) ORDER BY t.id LIMIT ?",after,size);
+    // 保养与点巡检继续共用原候选状态集合，具体是否触发由各业务节点复核。
+    var states = module.equals("repair")
+        ? List.of(RepairOrderStatus.PENDING_DISPATCH.code(), RepairOrderStatus.PENDING_CLAIM.code(),
+            RepairOrderStatus.PROCESSING.code(), RepairOrderStatus.PENDING_ACCEPTANCE.code())
+        : List.of(InspectionTaskStatus.NOT_STARTED.code(), InspectionTaskStatus.PENDING.code(),
+            InspectionTaskStatus.IN_PROGRESS.code(), InspectionTaskStatus.EXPIRED.code(),
+            InspectionTaskStatus.PENDING_REVIEW.code(), MaintenanceTaskStatus.PENDING_ACCEPTANCE.code(),
+            InspectionTaskStatus.EXPIRED_CANCELLED.code());
+    String placeholders = String.join(",", Collections.nCopies(states.size(), "?"));
+    var args = new ArrayList<Object>(states.size() + 2);
+    args.add(after);
+    args.addAll(states);
+    args.add(size);
+    return db.queryForList(
+        """
+        SELECT t.tenant_id, t.id FROM %s t
+        WHERE t.id > ? AND t.deleted = 0 AND t.status IN (%s)
+          AND EXISTS (SELECT 1 FROM eam_notify_policy p
+                      WHERE p.tenant_id = t.tenant_id AND p.business_kind = %s AND p.enabled = 1)
+        ORDER BY t.id LIMIT ?
+        """.formatted(table(module), placeholders, kind), args.toArray());
   }
   public Map<String,Object> source(String module,long tenant,long id,boolean lock) {
     var rows=db.queryForList("SELECT * FROM "+table(module)+" WHERE tenant_id=? AND id=?"+(lock?" FOR UPDATE":""),tenant,id);

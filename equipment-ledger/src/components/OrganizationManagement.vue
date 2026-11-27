@@ -1,5 +1,6 @@
 <script setup lang="ts">import { tr, enumLabel } from '../i18n';
 
+import { ActivationStatus } from '../statusCodes';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import {
   ElAlert,
@@ -144,7 +145,7 @@ const form = reactive<OrganizationRecord>({
   type: '公司',
   parentId: '',
   manager: '',
-  status: '启用',
+  status: ActivationStatus.ENABLED,
 });
 const guard = useUnsavedChanges(
   () => form,
@@ -166,7 +167,7 @@ function companyOf(id: string) {
 }
 function parentAllowed(item: OrganizationRecord) {
   return (
-    item.status === '启用' &&
+    item.status === ActivationStatus.ENABLED &&
     item.id !== form.id &&
     !ancestors(item.id).some((parent) => parent.id === form.id) &&
     (form.type === '部门' || item.type !== '部门') &&
@@ -233,7 +234,7 @@ async function openEditor(item?: OrganizationRecord) {
           type: root.value ? '部门' : '公司',
           parentId: selected.value?.id || root.value?.id || '',
           manager: '',
-          status: '启用',
+          status: ActivationStatus.ENABLED,
         },
   );
   guard.markSaved();
@@ -370,7 +371,7 @@ async function removeSelected() {
                   class="organization-node-name"
                   :title="data.name"
                   >{{ data.name }}</span
-                ><ElTag v-if="data.status === '停用'" type="info" size="small">{{ tr('ui.equipment.text0260') }}</ElTag
+                ><ElTag v-if="data.status === ActivationStatus.DISABLED" type="info" size="small">{{ tr('ui.equipment.text0260') }}</ElTag
                 ><span class="organization-node-code" :title="data.code">{{
                   data.code
                 }}</span></span
@@ -387,7 +388,7 @@ async function removeSelected() {
               <h2>{{ selected.name }}</h2>
               <span>{{ selected.code }}</span>
             </div>
-            <ElTag :type="selected.status === '启用' ? 'success' : 'info'">{{
+            <ElTag :type="selected.status === ActivationStatus.ENABLED ? 'success' : 'info'">{{
               selected.status
             }}</ElTag>
           </div>
@@ -439,7 +440,7 @@ async function removeSelected() {
               <ElTableColumn prop="type" :label="tr('ui.equipment.text0142')" width="75" />
               <ElTableColumn :formatter="(_row:unknown,_column:unknown,value:unknown)=>enumLabel('status',value)" prop="status" :label="tr('ui.equipment.text0170')" width="80" align="center"
                 ><template #default="{ row }"
-                  ><ElTag :type="row.status === '启用' ? 'success' : 'info'" size="small">{{
+                  ><ElTag :type="row.status === ActivationStatus.ENABLED ? 'success' : 'info'" size="small">{{
                     enumLabel('status',row.status)
                   }}</ElTag></template
                 ></ElTableColumn

@@ -1,6 +1,7 @@
 package com.windasoft.eam.repository.repair;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,10 +10,15 @@ import com.windasoft.eam.common.LocalizedArgumentException;
 import com.windasoft.eam.domain.repair.RepairCandidateStatus;
 import com.windasoft.eam.domain.repair.RepairOrderStatus;
 import com.windasoft.eam.domain.repair.RepairQueue;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory.Bucket;
+import com.windasoft.eam.dto.repair.RepairListRow;
+import com.windasoft.eam.dto.system.PermissionScope;
 import com.windasoft.eam.entity.repair.RepairOrder;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -73,6 +79,68 @@ public class RepairQueryRepository {
             .eq(RepairOrder::getEquipmentCode, equipmentCode)));
   }
 
+  public record EquipmentArchiveScope(
+      long tenant, long user, long equipmentId, String equipmentCode, PermissionScope repair,
+      EquipmentRepairHistory.Period period) {}
+
+  /** 说明与图表复用同一设备和报修日期筛选；维修编号重用时仍按设备ID定位。 */
+  public Page<RepairOrder> equipmentArchivePage(EquipmentArchiveScope scope, int page, int size) {
+    var rows = equipmentArchive(scope).lambda()
+        .select(RepairOrder::getId, RepairOrder::getOrderNo, RepairOrder::getReportedAt,
+            RepairOrder::getDescription, RepairOrder::getAssignee, RepairOrder::getStatus,
+            RepairOrder::getRepairAction)
+        .orderByDesc(RepairOrder::getReportedAt, RepairOrder::getId);
+    return mapper.selectPage(new Page<>(page, size), rows);
+  }
+
+  /** 用稳定字典ID合并改名记录，缺填与无法归类的历史文本各自成组。 */
+  public List<Bucket> equipmentFaultDistribution(EquipmentArchiveScope scope, boolean causes) {
+    var query = equipmentArchive(scope);
+    if (causes) {
+      query.lambda().eq(RepairOrder::getStatus, RepairOrderStatus.COMPLETED.code())
+          .isNotNull(RepairOrder::getAcceptedAt);
+    } else {
+      query.lambda().notIn(RepairOrder::getStatus, RepairOrderStatus.CANCELLED.code(), "已取消");
+    }
+    String field = causes ? "fault_cause" : "fault_type";
+    String id = field + "_id";
+    String key = "COALESCE(CAST(" + id + " AS CHAR), CASE WHEN NULLIF(TRIM("
+        + field + "),'') IS NULL THEN '__empty__' ELSE '__unclassified__' END)";
+    query.select(key + " AS bucket_key", "MAX(CASE WHEN " + id + " IS NOT NULL THEN NULLIF("
+            + field + ",'') END) AS bucket_label",
+        "COUNT(*) AS bucket_count").groupBy("bucket_key").orderByDesc("bucket_count")
+        .orderByAsc("bucket_key");
+    return mapper.selectMaps(query).stream().map(row -> new Bucket(
+        row.get("bucket_key").toString(),
+        Objects.toString(row.get("bucket_label"), ""),
+        ((Number) row.get("bucket_count")).longValue())).toList();
+  }
+
+  private QueryWrapper<RepairOrder> equipmentArchive(EquipmentArchiveScope scope) {
+    var wrapper = new QueryWrapper<RepairOrder>();
+    var rows = wrapper.lambda().eq(RepairOrder::getTenantId, scope.tenant())
+        .eq(RepairOrder::getDeleted, 0);
+    restrictEquipment(rows, scope.equipmentId(), scope.equipmentCode());
+    // 设备履历原本对每条工单用 checkRepair(VIEW)；保持部门、接单人和本人范围的等价条件。
+    if (!scope.repair().all()) {
+      rows.and(allowed -> {
+        allowed.eq(RepairOrder::getAssigneeUserId, scope.user());
+        if (!scope.repair().departmentIds().isEmpty()) {
+          allowed.or().in(RepairOrder::getDepartmentOrgId, scope.repair().departmentIds());
+        }
+        if (scope.repair().owner()) {
+          allowed.or().eq(RepairOrder::getReporterUserId, scope.user());
+        }
+      });
+    }
+    var period = scope.period();
+    if (period.start() != null) {
+      rows.ge(RepairOrder::getReportedAt, period.start().atStartOfDay())
+          .lt(RepairOrder::getReportedAt, period.end().plusDays(1).atStartOfDay());
+    }
+    return wrapper;
+  }
+
   public Set<String> fields() {
     return FIELDS.keySet();
   }
@@ -106,6 +174,14 @@ public class RepairQueryRepository {
 
   public Page<RepairOrder> page(Query query, long page, long size, boolean count) {
     var result = mapper.selectPage(new Page<RepairOrder>(page, size, count), query.rows);
+    collaborators.hydrate(result.getRecords());
+    return result;
+  }
+
+  public Page<RepairListRow> listPage(Query query, long page, long size, long userId) {
+    var result = mapper.selectListPage(
+        new Page<>(page, size), query.rows, userId, RepairOrderStatus.PENDING_CLAIM.code(),
+        RepairCandidateStatus.PENDING_CLAIM.code());
     collaborators.hydrate(result.getRecords());
     return result;
   }

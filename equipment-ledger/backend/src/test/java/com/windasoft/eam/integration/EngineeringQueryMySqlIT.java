@@ -68,6 +68,7 @@ import com.windasoft.eam.service.repair.RepairWorkflowService;
 import com.windasoft.eam.service.system.SystemExecution;
 import com.windasoft.eam.support.RelationalTaskFixtures;
 import com.windasoft.eam.support.SelectQueryLogger;
+import com.windasoft.eam.service.experience.EquipmentExperienceService;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
@@ -177,6 +178,7 @@ class EngineeringQueryMySqlIT {
   @Autowired RepairOrderService repairCommands;
   @Autowired RepairWorkflowService repairWorkflow;
   @Autowired EquipmentQueryService equipmentQueries;
+  @Autowired EquipmentExperienceService equipmentExperience;
   @Autowired RepairQueryService repairQueries;
   @Autowired HomeTemplateRepository homeRepository;
   @Autowired HomeTemplateRoleRepository homeRoles;
@@ -340,6 +342,62 @@ class EngineeringQueryMySqlIT {
             + " VALUES(?,?,?,?,?,?,?,?,?,?,CAST(? AS JSON))",
         tasks);
     RelationalTaskFixtures.capture(db);
+  }
+
+  @Test
+  void equipmentOverviewQueryCountDoesNotGrowWithOtherDevices() {
+    maintenanceWorkflowFixtures();
+    db.update(
+        """
+        INSERT INTO eam_inspection_task
+          (id,tenant_id,kind,code,plan_id,company_id,department_id,due_at,expires_at,status,snapshot)
+        VALUES (885000001,10001,'periodic','QA-DEVICE-CHECK',860000000,71002,71003,
+                '2026-10-02 08:00:00','2099-10-01 20:00:00','待执行',
+                JSON_OBJECT('planName','设备周期巡检','owners',JSON_ARRAY('73001'),
+                  'equipment',JSON_ARRAY(JSON_OBJECT('id','970000001'),JSON_OBJECT('id','970000002'))))
+        """);
+    RelationalTaskFixtures.capture(db);
+    db.update("INSERT INTO eam_inspection_task_equipment VALUES"
+        + " (10001,885000001,970000001,0),(10001,885000001,970000002,1)");
+    SystemExecution.run(
+        engineeringUser(),
+        () -> {
+          long first = overviewSelectCount();
+          inspectionFixtures(60);
+          long afterOtherTasks = overviewSelectCount();
+          System.out.printf("Equipment overview SELECT count: %d -> %d%n", first, afterOtherTasks);
+          assertEquals(first, afterOtherTasks);
+          var noMenuScope = new PermissionScope(false, null, Set.of(), false);
+          var participant = inspections.equipmentTaskSummaries(
+              10001L, 73001L, 970000002L, "periodic", noMenuScope);
+          assertEquals(List.of("QA-DEVICE-CHECK"), participant.stream().map(task -> task.code()).toList());
+          assertTrue(inspections.equipmentTaskSummaries(
+              10001L, 99999L, 970000001L, "periodic", noMenuScope).isEmpty());
+          assertTrue(inspections.equipmentTaskSummaries(
+              10002L, 73001L, 970000001L, "periodic", noMenuScope).isEmpty());
+          assertEquals(1, repository.equipmentTaskSummaries(
+              10001L, 73001L, 970000001L, noMenuScope).size());
+          assertTrue(repository.equipmentTaskSummaries(
+              10001L, 99999L, 970000001L, noMenuScope).isEmpty());
+          return null;
+        });
+  }
+
+  private long overviewSelectCount() {
+    sqlSession.clearCache();
+    SelectQueryLogger.start();
+    try {
+      var result = json.valueToTree(equipmentExperience.overview(970000001L));
+      assertEquals(1, result.at("/counts/maintenance").asInt());
+      assertEquals(1, result.at("/counts/inspection").asInt());
+      assertTrue(result.path("tasks").valueStream()
+          .anyMatch(task -> "QA-DEVICE-CHECK".equals(task.path("code").asText())
+              && "设备周期巡检".equals(task.path("summary").asText())
+              && "周期巡检".equals(task.path("source").asText())));
+      return SelectQueryLogger.stop();
+    } finally {
+      SelectQueryLogger.clear();
+    }
   }
 
   @Test

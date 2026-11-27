@@ -1,4 +1,5 @@
 <script setup lang="ts">import { enumLabel } from '../i18n';
+import { ActivationStatus } from '../statusCodes';
 import { tr } from '../i18n';
 import { PermissionAction } from '../permissionActions';
 
@@ -250,7 +251,7 @@ const parentOptions = computed<TreeSelectNode[]>(() =>
       ...item,
       value: item.id,
       status: undefined,
-      disabled: item.status === '停用',
+      disabled: item.status === ActivationStatus.DISABLED,
     })),
 );
 
@@ -339,7 +340,7 @@ async function saveBase() {
     name: baseForm.name.trim(),
     parentId: baseForm.parentId,
     precision: baseForm.precision,
-    status: '启用',
+    status: ActivationStatus.ENABLED,
   };
   baseSaving.value = true;
   try {
@@ -456,7 +457,7 @@ async function deleteBase(item: BaseNode | BaseValue) {
 }
 
 async function toggleBaseStatus(item: BaseValue) {
-  const status = item.status === '启用' ? '停用' : '启用';
+  const status = item.status === ActivationStatus.ENABLED ? ActivationStatus.DISABLED : ActivationStatus.ENABLED;
   try {
     if (apiMode.value) await api.changeBaseStatus(baseTab.value, item, status);
     item.status = status;
@@ -692,7 +693,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
                 ><span
                   v-else-if="key === 'status'"
                   class="status"
-                  :class="item.status === '启用' ? 'success' : 'muted'"
+                  :class="item.status === ActivationStatus.ENABLED ? 'success' : 'muted'"
                   ><i></i>{{ enumLabel('status',item.status) }}</span
                 ><template v-else>{{ baseCell(item, key) }}</template>
               </template></ElTableColumn
@@ -719,7 +720,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
                   @click="toggleBaseStatus(item)"
                   type="primary"
                   link
-                  >{{ item.status === '启用' ? tr('ui.equipment.text0260') : tr('ui.equipment.text0216') }}</ElButton
+                  >{{ item.status === ActivationStatus.ENABLED ? tr('ui.equipment.text0260') : tr('ui.equipment.text0216') }}</ElButton
                 >
                 <RowMoreActions
                   v-if="(isBaseTree || baseTab !== '单位') && baseCan('删除') && !item.builtin"

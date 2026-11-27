@@ -17,7 +17,6 @@ import { normalizeLocationPath } from '../../utils/locationPath';
 import {
   equipmentOverviewApi,
   type EquipmentOverviewData,
-  type AttentionItem,
   type AttentionKind,
   type AttentionState,
   type ArchiveTab,
@@ -34,14 +33,31 @@ const props = defineProps<{ equipment: EquipmentRecord }>();
 const state = defineModel<AttentionState>('state', { required: true });
 const emit = defineEmits<{ navigate: [tab: ArchiveTab, section?: string]; ready: [] }>();
 const router = useRouter();
-const overview = ref<EquipmentOverviewData>(),
-  items = ref<AttentionItem[]>([]),
-  total = ref(0),
-  accessible = ref(true);
-const loading = ref(false),
-  attentionLoading = ref(false),
-  error = ref(''),
-  attentionError = ref('');
+const overview = ref<EquipmentOverviewData>();
+const attentionPage = ref<Awaited<ReturnType<typeof equipmentOverviewApi.attention>>>();
+const loading = ref(false);
+const pageLoading = ref(false);
+const error = ref('');
+const pageError = ref('');
+// 默认收起的「全部」已包含在概览响应中，展开或选择分类才读取独立页。
+const usesOverviewPreview = computed(() => state.value.kind === 'all' && !state.value.expanded);
+const items = computed(() =>
+  (usesOverviewPreview.value ? overview.value?.tasks : attentionPage.value?.data) ?? [],
+);
+const total = computed(() => {
+  if (!usesOverviewPreview.value) return attentionPage.value?.total ?? 0;
+  const counts = overview.value?.counts;
+  return counts ? counts.repair + counts.maintenance + counts.inspection : 0;
+});
+const accessible = computed(() => {
+  if (!usesOverviewPreview.value) return attentionPage.value?.accessible ?? true;
+  const access = overview.value?.access;
+  return access ? access.repair || access.maintenance || access.inspection : true;
+});
+const attentionLoading = computed(() =>
+  usesOverviewPreview.value ? loading.value : pageLoading.value,
+);
+const attentionError = computed(() => (usesOverviewPreview.value ? error.value : pageError.value));
 let revision = 0,
   attentionRevision = 0;
 onBeforeUnmount(() => {
@@ -153,9 +169,13 @@ async function loadOverview() {
   }
 }
 async function loadAttention() {
+  if (usesOverviewPreview.value) {
+    await loadOverview();
+    return;
+  }
   const seq = ++attentionRevision;
-  attentionLoading.value = true;
-  attentionError.value = '';
+  pageLoading.value = true;
+  pageError.value = '';
   try {
     const result = await equipmentOverviewApi.attention(props.equipment.id, {
       ...state.value,
@@ -171,14 +191,12 @@ async function loadAttention() {
       state.value.page = 1;
       return;
     }
-    items.value = result.data;
-    total.value = result.total;
-    accessible.value = result.accessible;
+    attentionPage.value = result;
   } catch (e) {
     if (seq === attentionRevision)
-      attentionError.value = e instanceof Error ? e.message : tr('ui.equipment.text1380');
+      pageError.value = e instanceof Error ? e.message : tr('ui.equipment.text1380');
   } finally {
-    if (seq === attentionRevision) attentionLoading.value = false;
+    if (seq === attentionRevision) pageLoading.value = false;
   }
 }
 function selectKind(kind: AttentionKind) {
@@ -194,11 +212,19 @@ watch(
   { immediate: true },
 );
 watch(
-  () => [props.equipment.id, JSON.stringify(state.value)],
+  [
+    () => props.equipment.id,
+    () => state.value.kind,
+    () => state.value.expanded,
+    () => state.value.page,
+    () => state.value.size,
+  ],
   () => {
-    items.value = [];
-    total.value = 0;
-    void loadAttention();
+    attentionRevision++;
+    attentionPage.value = undefined;
+    pageLoading.value = false;
+    pageError.value = '';
+    if (!usesOverviewPreview.value) void loadAttention();
   },
   { immediate: true },
 );
@@ -246,7 +272,7 @@ watch(
       :aria-busy="loading"
     >
       <template v-if="loading"><ElSkeleton :rows="1" animated /></template>
-      <div v-else-if="error" class="equipment-inline-error" role="alert">
+      <div v-else-if="error && !usesOverviewPreview" class="equipment-inline-error" role="alert">
         {{ error
         }}<ElButton link type="primary" @click="loadOverview">{{
           tr('ui.equipment.text0299')
@@ -258,16 +284,21 @@ watch(
           text
           class="attention-counter"
           :class="[item.key, { selected: state.kind === item.key }]"
+          :aria-pressed="state.kind === item.key"
           @click="selectKind(item.key)"
         >
-          <span class="counter-icon"><AppIcon :name="item.icon" /></span
-          ><span class="counter-label">{{ item.label }}</span
-          ><strong>{{ overview.counts[item.key] }}</strong>
+          <span class="counter-icon" aria-hidden="true"><AppIcon :name="item.icon" /></span>
+          <span class="counter-caption">
+            <span class="counter-label">{{ item.label }}</span>
+            <strong>{{ overview.counts[item.key] }}</strong>
+          </span>
         </ElButton>
         <div v-else class="attention-counter unavailable" :class="item.key">
-          <span class="counter-icon"><AppIcon :name="item.icon" /></span
-          ><span class="counter-label">{{ item.label }}</span
-          ><strong>{{ tr('ui.equipment.text1385') }}</strong>
+          <span class="counter-icon" aria-hidden="true"><AppIcon :name="item.icon" /></span>
+          <span class="counter-caption">
+            <span class="counter-label">{{ item.label }}</span>
+            <strong>{{ tr('ui.equipment.text1385') }}</strong>
+          </span>
         </div>
       </template>
     </section>
@@ -568,24 +599,40 @@ watch(
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   min-height: 66px;
   padding: 4px 8px;
   gap: 4px;
 }
-.attention-counter.el-button {
+.equipment-attention-strip > .el-skeleton,
+.equipment-attention-strip > .equipment-inline-error {
+  grid-column: 1 / -1;
+  align-self: center;
+}
+.attention-counter.el-button,
+.attention-counter.unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
   height: auto;
   min-width: 0;
-  flex: 1;
   padding: 10px 12px;
   margin: 0;
   border-radius: 6px;
   color: var(--text);
 }
-.attention-counter :deep(> span) {
+.attention-counter.el-button :deep(> span) {
   display: flex;
   align-items: center;
-  width: 100%;
+  min-width: 0;
+  gap: 10px;
+}
+.counter-caption {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   gap: 10px;
 }
 .counter-icon {
@@ -611,26 +658,23 @@ watch(
   color: #de851f;
 }
 .counter-label {
-  white-space: nowrap;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  font-size: 13px;
+  line-height: 18px;
 }
 .attention-counter strong {
-  margin-left: auto;
-  font-size: 23px;
-  line-height: 28px;
+  flex: none;
+  font-size: 20px;
+  line-height: 24px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 .attention-counter.selected {
   background: var(--brand-soft);
   box-shadow: inset 0 0 0 1px var(--brand);
-}
-.attention-counter.unavailable {
-  display: flex;
-  flex: 1;
-  gap: 10px;
-  align-items: center;
-  min-width: 0;
-  padding: 10px 12px;
-  color: var(--text);
 }
 .attention-counter.unavailable strong {
   font-size: 12px;
@@ -830,10 +874,11 @@ watch(
     width: 112px;
     height: 112px;
   }
-  .counter-label {
-    font-size: 12px;
+  .equipment-attention-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .attention-counter.el-button {
+  .attention-counter.el-button,
+  .attention-counter.unavailable {
     padding: 8px;
   }
 }
@@ -843,10 +888,6 @@ watch(
   }
   .equipment-key-facts {
     flex-basis: calc(100% - 140px);
-  }
-  .equipment-attention-strip {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .equipment-side-column {
     grid-template-columns: minmax(0, 1fr);

@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -82,7 +83,7 @@ public class RepairOrderService {
     String month =
         LocalDate.now(ZoneId.of("Asia/Shanghai")).format(DateTimeFormatter.ofPattern("yyyyMM"));
     numbers.nextMonthlyNumber("repair-" + auth.tenantId(), month);
-    row.setOrderNo("wx-" + month + "-" + String.format("%04d", numbers.currentValue()));
+    row.setOrderNo("WX-" + month + "-" + String.format(Locale.ROOT, "%04d", numbers.currentValue()));
     row.setStatus(RepairOrderStatus.PENDING_DISPATCH.code());
     row.setReportedAt(LocalDateTime.now());
     row.setRowVersion(0);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ActivationStatus } from '../statusCodes';
 import DepartmentText from './common/DepartmentText.vue';
 import { enumLabel } from '../i18n';
 import { tr } from '../i18n';
@@ -56,7 +57,7 @@ type Org = {
   type: '集团' | '公司' | '部门';
   parentId: string;
   manager: string;
-  status: '启用' | '停用';
+  status: ActivationStatus;
 };
 type User = {
   id: string;
@@ -68,7 +69,7 @@ type User = {
   emailVersion?: number;
   orgId: string;
   roleIds: string[];
-  status: '启用' | '停用';
+  status: ActivationStatus;
   password?: string;
 };
 type Role = {
@@ -76,7 +77,7 @@ type Role = {
   code: string;
   name: string;
   description: string;
-  status: '启用' | '停用';
+  status: ActivationStatus;
   menuPermissions: MenuGrants;
   dataScope?: string;
   orgIds?: string[];
@@ -112,7 +113,7 @@ const userOrgTree = ref<TreeInstance>();
 const orgSearch = ref('');
 const userOrgNodes = computed(() => organizationTree(orgs.value));
 const userDepartmentNodes = computed(() =>
-  organizationTree(orgs.value.map((item) => ({ ...item, disabled: item.status !== '启用' }))),
+  organizationTree(orgs.value.map((item) => ({ ...item, disabled: item.status !== ActivationStatus.ENABLED }))),
 );
 const usersLoading = ref(false),
   usersError = ref(''),
@@ -165,7 +166,7 @@ const advancedFields = computed<FilterField[]>(() =>
   userColumns.map((c) => ({
     ...c,
     type: c.key === 'status' ? 'choice' : 'text',
-    ...(c.key === 'status' ? { options: ['启用', '停用'] } : {}),
+    ...(c.key === 'status' ? { options: Object.values(ActivationStatus) } : {}),
   })),
 );
 const userVisible = ref(userColumns.map((x) => x.key)),
@@ -267,7 +268,7 @@ const userForm = reactive<User>({
   emailVersion: 0,
   orgId: '',
   roleIds: [],
-  status: '启用',
+  status: ActivationStatus.ENABLED,
 });
 const userFormRef = ref<InstanceType<typeof UserEditDialog>>();
 const {
@@ -322,7 +323,7 @@ const userRules: FormRules<User> = {
     {
       validator: (_rule, value, done) =>
         done(
-          value && !orgs.value.some((item) => item.id === value && item.status === '启用')
+          value && !orgs.value.some((item) => item.id === value && item.status === ActivationStatus.ENABLED)
             ? new Error(tr('ui.equipment.text1187'))
             : undefined,
         ),
@@ -342,14 +343,14 @@ const userRules: FormRules<User> = {
   ],
 };
 const userRoleOptions = computed(() =>
-  roles.value.filter((role) => role.status === '启用' || userForm.roleIds.includes(role.id)),
+  roles.value.filter((role) => role.status === ActivationStatus.ENABLED || userForm.roleIds.includes(role.id)),
 );
 const roleForm = reactive<Role>({
   id: '',
   code: '',
   name: '',
   description: '',
-  status: '启用',
+  status: ActivationStatus.ENABLED,
   menuPermissions: {},
 });
 const formGuard = useUnsavedChanges(
@@ -594,7 +595,7 @@ async function openUser(item?: User) {
           password: '',
           orgId: selectedOrg.value || '',
           roleIds: [],
-          status: '启用',
+          status: ActivationStatus.ENABLED,
         },
   );
   editing.value = !!item;
@@ -627,7 +628,7 @@ function openRole(item?: Role) {
           ...normalizeRole(item),
           menuPermissions: structuredClone(normalizeRole(item).menuPermissions),
         }
-      : { id: '', code: '', name: '', description: '', status: '启用', menuPermissions: {} },
+      : { id: '', code: '', name: '', description: '', status: ActivationStatus.ENABLED, menuPermissions: {} },
   );
   editing.value = !!item;
   formGuard.markSaved();
@@ -718,7 +719,7 @@ async function removeRole(item: Role) {
   }
 }
 async function toggleUserStatus(item: User) {
-  const updated = { ...item, status: item.status === '启用' ? '停用' : '启用' } as User;
+  const updated = { ...item, status: item.status === ActivationStatus.ENABLED ? ActivationStatus.DISABLED : ActivationStatus.ENABLED } as User;
   try {
     if (props.apiReady) {
       const result = await api.setSystemUserStatus(item.id, updated.status);
@@ -941,7 +942,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
               ><template #default="{ row: item, $index: tableRowIndex }">
                 <ElTag
                   v-if="col.key === 'status'"
-                  :type="item.status === '启用' ? 'success' : 'info'"
+                  :type="item.status === ActivationStatus.ENABLED ? 'success' : 'info'"
                   size="small"
                   >{{ enumLabel('status',item.status) }}</ElTag
                 ><DepartmentText v-else-if="col.key === 'department'" :value="String(userCell(item, col.key))" :department-id="item.orgId" :nodes="orgs" /><span v-else>{{ userCell(item, col.key) }}</span>
@@ -958,7 +959,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                 <ElButton link type="primary" v-if="can('编辑')" @click="openUser(item)"
                   >{{ tr('ui.equipment.text0207') }}</ElButton
                 ><ElButton link type="primary" v-if="can('停用')" @click="toggleUserStatus(item)">{{
-                  item.status === '启用' ? tr('ui.equipment.text0260') : tr('ui.equipment.text0216')
+                  item.status === ActivationStatus.ENABLED ? tr('ui.equipment.text0260') : tr('ui.equipment.text0216')
                 }}</ElButton>
               </template></ElTableColumn
             ><template #empty
@@ -1025,7 +1026,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
               <span
                 v-if="col.key === 'status'"
                 class="sys-status"
-                :class="item.status === '启用' ? 'on' : 'off'"
+                :class="item.status === ActivationStatus.ENABLED ? 'on' : 'off'"
                 >{{ enumLabel('status',item.status) }}</span
               ><b v-else-if="col.key === 'name'">{{ roleCell(item, col.key) }}</b
               ><span v-else>{{ roleCell(item, col.key) }}</span>

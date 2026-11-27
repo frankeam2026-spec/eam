@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { InspectionTaskStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import ReminderPolicyField from './common/ReminderPolicyField.vue';
 import AppHelpTip from './common/AppHelpTip.vue';
@@ -1046,7 +1047,7 @@ const reviewTasks = computed(
 function openBatchReview() {
   if (
     reviewTasks.value.some(
-      (t) => t.status !== '待审核' || !t.canReview || t.reviewMode === '逐项审核',
+      (t) => t.status !== InspectionTaskStatus.PENDING_REVIEW || !t.canReview || t.reviewMode === '逐项审核',
     )
   ) {
     ElMessage.warning(tr('ui.equipment.text0292'));
@@ -1291,12 +1292,12 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                             ? tr('ui.equipment.text0294')
                             : (r as InspectionTask).canExecute &&
                                 [
-                                  tr('ui.equipment.text0302'),
-                                  tr('ui.equipment.text0303'),
-                                  tr('ui.equipment.text0304'),
-                                  tr('ui.equipment.text0305'),
-                                  tr('ui.equipment.text0306'),
-                                ].includes((r as InspectionTask).status)
+                                  InspectionTaskStatus.NOT_STARTED,
+                                  InspectionTaskStatus.PENDING,
+                                  InspectionTaskStatus.IN_PROGRESS,
+                                  InspectionTaskStatus.REVIEW_REJECTED,
+                                  InspectionTaskStatus.EXPIRED,
+                                ].some((status) => status === (r as InspectionTask).status)
                               ? tr('ui.equipment.text0307')
                               : tr('ui.equipment.text0206')
                         }}</ElButton

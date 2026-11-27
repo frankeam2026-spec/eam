@@ -1,20 +1,35 @@
 package com.windasoft.eam.repository.knowledge;
 
+import com.windasoft.eam.dto.knowledge.KnowledgeConversationViews.Conversation;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class KnowledgeConversationRepository {
+  public record ExchangeRow(long id, String question, String answer, String status) {}
+
+  private static final RowMapper<ExchangeRow> EXCHANGE =
+      (rs, row) -> new ExchangeRow(
+          rs.getLong("id"), rs.getString("question"), rs.getString("answer"), rs.getString("status"));
+
   private final JdbcTemplate db;
   public KnowledgeConversationRepository(JdbcTemplate db){this.db=db;}
   public void create(long tenant,long user,long id){db.update("INSERT INTO eam_ai_conversation(id,tenant_id,user_id,title) VALUES(?,?,?,'新对话')",id,tenant,user);}
-  public List<Map<String,Object>> list(long tenant,long user,int page,int size){
-    return db.queryForList("SELECT CAST(id AS CHAR) id,title,updated_at updatedAt FROM eam_ai_conversation WHERE tenant_id=? AND user_id=? AND deleted=FALSE ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?",tenant,user,size,(page-1L)*size);
+  public List<Conversation> list(long tenant, long user, int page, int size) {
+    return db.query("""
+        SELECT id, title, updated_at FROM eam_ai_conversation
+        WHERE tenant_id=? AND user_id=? AND deleted=FALSE
+        ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?
+        """, (rs, row) -> new Conversation(
+            rs.getString("id"), rs.getString("title"), rs.getObject("updated_at", LocalDateTime.class)),
+        tenant, user, size, (page - 1L) * size);
   }
   public long count(long tenant,long user){return db.queryForObject("SELECT COUNT(*) FROM eam_ai_conversation WHERE tenant_id=? AND user_id=? AND deleted=FALSE",Long.class,tenant,user);}
   public boolean owner(long tenant,long user,long id,boolean lock){
@@ -26,12 +41,13 @@ public class KnowledgeConversationRepository {
     if(db.queryForObject("SELECT COUNT(*) FROM eam_ai_exchange WHERE tenant_id=? AND conversation_id=?",Integer.class,tenant,id)>0)throw new IllegalArgumentException("切换设备请新建对话");
     db.update("UPDATE eam_ai_conversation SET equipment_id=? WHERE tenant_id=? AND user_id=? AND id=? AND deleted=FALSE",equipment,tenant,user,id);
   }
-  public List<Map<String,Object>> exchanges(long tenant,long conversation){
-    return exchanges(tenant,conversation,1,50);
+  public List<ExchangeRow> exchanges(long tenant, long conversation, int page, int size) {
+    return db.query("""
+        SELECT id, question, answer, status FROM eam_ai_exchange
+        WHERE tenant_id=? AND conversation_id=? ORDER BY id DESC LIMIT ? OFFSET ?
+        """, EXCHANGE, tenant, conversation, size, (page - 1L) * size);
   }
-  public List<Map<String,Object>> exchanges(long tenant,long conversation,int page,int size){return db.queryForList("SELECT CAST(id AS CHAR) id,question,answer,status FROM eam_ai_exchange WHERE tenant_id=? AND conversation_id=? ORDER BY id DESC LIMIT ? OFFSET ?",tenant,conversation,size,(page-1L)*size);}
   public long exchangeCount(long tenant,long conversation){return db.queryForObject("SELECT COUNT(*) FROM eam_ai_exchange WHERE tenant_id=? AND conversation_id=?",Long.class,tenant,conversation);}
-  public List<Long> citations(long tenant,long exchange){return db.queryForList("SELECT chunk_id FROM eam_ai_exchange_citation WHERE tenant_id=? AND exchange_id=? ORDER BY sort_no",Long.class,tenant,exchange);}
   /** 历史页仅传入已验证归属的问答ID；保留每条回答原有的引用顺序。 */
   public Map<Long, List<Long>> citations(long tenant, List<Long> exchanges) {
     if (exchanges.isEmpty()) {
@@ -54,8 +70,11 @@ public class KnowledgeConversationRepository {
     return result;
   }
 
-  public Map<String,Object> existing(long tenant,long conversation,String key){
-    var rows=db.queryForList("SELECT CAST(id AS CHAR) id,question,answer,status FROM eam_ai_exchange WHERE tenant_id=? AND conversation_id=? AND request_key=?",tenant,conversation,key);
+  public ExchangeRow existing(long tenant, long conversation, String key) {
+    var rows = db.query("""
+        SELECT id, question, answer, status FROM eam_ai_exchange
+        WHERE tenant_id=? AND conversation_id=? AND request_key=?
+        """, EXCHANGE, tenant, conversation, key);
     return rows.isEmpty()?null:rows.getFirst();
   }
   public void start(long tenant,long conversation,long id,String key,String question){

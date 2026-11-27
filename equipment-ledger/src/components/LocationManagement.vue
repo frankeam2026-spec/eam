@@ -1,5 +1,6 @@
 <script setup lang="ts">import { tr, enumLabel } from '../i18n';
 
+import { ActivationStatus } from '../statusCodes';
 import AppListToolbar from './common/AppListToolbar.vue';
 import { ElTableColumn } from 'element-plus';
 import { ElSelect, ElOption, ElCheckbox } from 'element-plus';
@@ -151,7 +152,7 @@ onMounted(async () => {
   try {
     companies.value = (await api.listLocationCompanies()).data;
     companyId.value =
-      companies.value.find((c) => ['公司', '集团'].includes(c.type) && c.status === '启用')?.id ||
+      companies.value.find((c) => ['公司', '集团'].includes(c.type) && c.status === ActivationStatus.ENABLED)?.id ||
       '';
   } catch (e) {
     error.value = e instanceof Error ? e.message : tr('ui.equipment.text0716');
@@ -175,7 +176,7 @@ const form = reactive<api.BaseRecord>({
   name: '',
   parentId: '',
   companyId: '',
-  status: '启用',
+  status: ActivationStatus.ENABLED,
   sortNo: 0,
 });
 const formGuard = useUnsavedChanges(
@@ -208,10 +209,10 @@ function edit(row?: api.BaseRecord, parentId = '') {
   if (!companyId.value) return;
   Object.assign(
     form,
-    { id: '', code: '', name: '', parentId, companyId: companyId.value, status: '启用', sortNo: 0 },
+    { id: '', code: '', name: '', parentId, companyId: companyId.value, status: ActivationStatus.ENABLED, sortNo: 0 },
     row || {},
   );
-  enabled.value = form.status === '启用';
+  enabled.value = form.status === ActivationStatus.ENABLED;
   formError.value = '';
   formGuard.markSaved();
   dialog.value = true;
@@ -225,7 +226,7 @@ async function save() {
   saving.value = true;
   formError.value = '';
   try {
-    await api.saveBase('存放地点', { ...form, status: enabled.value ? '启用' : '停用' }, !form.id);
+    await api.saveBase('存放地点', { ...form, status: enabled.value ? ActivationStatus.ENABLED : ActivationStatus.DISABLED }, !form.id);
     formGuard.markSaved();
     dialog.value = false;
     ElMessage.success(tr('ui.equipment.text0718'));
@@ -309,7 +310,7 @@ type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
           <ElButton
             v-if="can('新增')"
             type="primary"
-            :disabled="!companyId || company?.status === '停用'"
+            :disabled="!companyId || company?.status === ActivationStatus.DISABLED"
             @click="edit()"
             ><AppIcon name="Plus" /> {{ tr('ui.equipment.text0149') }}</ElButton
           ><span class="selected-company">{{ company?.name || tr('ui.equipment.text0722') }}</span>
@@ -380,7 +381,7 @@ type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
                 ><span
                   v-else-if="c.key === 'status'"
                   class="location-status"
-                  :class="{ disabled: r.status === '停用' }"
+                  :class="{ disabled: r.status === ActivationStatus.DISABLED }"
                   >{{ enumLabel('status', r.status) }}</span
                 ><template v-else-if="c.key === 'sort'">{{ r.sortNo }}</template
                 ><template v-else>{{ r.code }}</template>

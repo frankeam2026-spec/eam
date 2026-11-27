@@ -12,6 +12,7 @@ import com.windasoft.eam.domain.repair.RepairOrderStatus;
 import com.windasoft.eam.domain.system.PermissionAction;
 import com.windasoft.eam.dto.knowledge.AiBusinessPlan;
 import com.windasoft.eam.dto.repair.RepairAssistantRequest;
+import com.windasoft.eam.dto.repair.RepairListRow;
 import com.windasoft.eam.entity.repair.RepairOrder;
 import com.windasoft.eam.repository.repair.RepairAssistantRepository;
 import com.windasoft.eam.repository.repair.RepairQueryRepository;
@@ -76,7 +77,7 @@ public class RepairQueryService {
     this.json = json;
   }
 
-  private void hydrate(List<RepairOrder> rows) {
+  private void hydrate(List<? extends RepairOrder> rows) {
     // 空页无需查询自定义字段；复用一次构造的工单 ID 列表。
     if (rows.isEmpty()) return;
     var ids = rows.stream().map(RepairOrder::getId).toList();
@@ -110,7 +111,7 @@ public class RepairQueryService {
     permissions.require("repair", PermissionAction.EXPORT);
   }
 
-  public record Result(Page<RepairOrder> page, Map<String, Long> counts) {}
+  public record Result(Page<RepairListRow> page, Map<String, Long> counts) {}
 
   /** 与维修列表共用授权过滤；模型计划重新校验，不能借内部调用绕过字段白名单。 */
   @Transactional(readOnly = true)
@@ -153,7 +154,7 @@ public class RepairQueryService {
     var filters = filters(params);
     long page = number(params.getOrDefault("page", "1"), 1, 10_000_000);
     long size = number(params.getOrDefault("size", "10"), 1, 200);
-    var result = repository.page(ordered(params, filters, false), page, size, true);
+    var result = repository.listPage(ordered(params, filters, false), page, size, auth.userId());
     hydrate(result.getRecords());
     Map<String, Long> counts = new LinkedHashMap<>();
     for (String queue : QUEUES)

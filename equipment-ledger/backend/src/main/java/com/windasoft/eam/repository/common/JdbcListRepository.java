@@ -3,6 +3,7 @@ package com.windasoft.eam.repository.common;
 import com.windasoft.eam.dto.common.*;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -30,6 +31,13 @@ public class JdbcListRepository {
     return db.queryForObject(
         "SELECT COUNT(*) " + from + " WHERE " + predicate.sql(),
         Long.class,
+        predicate.arguments().toArray());
+  }
+
+  public <T> List<T> project(String select, String from, SqlPredicate predicate, RowMapper<T> mapper) {
+    return db.query(
+        "SELECT " + select + " " + from + " WHERE " + predicate.sql(),
+        mapper,
         predicate.arguments().toArray());
   }
 

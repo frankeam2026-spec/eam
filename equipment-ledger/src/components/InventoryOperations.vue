@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { InventoryOperationStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { enumLabel } from '../i18n';
 import { tr } from '../i18n';
@@ -67,7 +68,7 @@ const empty = (): InventoryOperation => ({
   kind: kind.value,
   warehouseId: '',
   targetWarehouseId: '',
-  status: '草稿',
+  status: InventoryOperationStatus.DRAFT,
   form: { remark: '', lines: [], receiptId: '' },
 });
 const form = ref(empty()),
@@ -101,7 +102,7 @@ const fields: Record<string, string> = {
 };
 const columns = ref(Object.keys(fields));
 const readonly = computed(
-  () => form.value.status !== '草稿' || !auth.can(menu.value, form.value.id ? PermissionAction.EDIT : PermissionAction.CREATE),
+  () => form.value.status !== InventoryOperationStatus.DRAFT || !auth.can(menu.value, form.value.id ? PermissionAction.EDIT : PermissionAction.CREATE),
 );
 const canMoney = computed(() => auth.can(menu.value, PermissionAction.VIEW_AMOUNT));
 const guard = useUnsavedChanges(
@@ -158,7 +159,7 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : tr('ui.equipment.text0491');
 }
 function tone(status: string) {
-  return status === '已完成' ? 'success' : status === '在途' ? 'warning' : 'info';
+  return status === InventoryOperationStatus.COMPLETED ? 'success' : status === InventoryOperationStatus.IN_TRANSIT ? 'warning' : 'info';
 }
 function display(v: unknown, key = '') {
   if (isDecimalField(key)) return formatNumber(v);
@@ -544,7 +545,7 @@ type TableColumnRow3 = NonNullable<ReturnType<typeof tableColumnRows3>>[number];
                     })
                   "
                   >{{
-                    r.status === '草稿' ? tr('ui.equipment.text0207') : r.status === '在途' ? tr('ui.equipment.text0496') : tr('ui.equipment.text0206')
+                    r.status === InventoryOperationStatus.DRAFT ? tr('ui.equipment.text0207') : r.status === InventoryOperationStatus.IN_TRANSIT ? tr('ui.equipment.text0496') : tr('ui.equipment.text0206')
                   }}</ElButton
                 >
               </template></ElTableColumn
@@ -852,18 +853,18 @@ type TableColumnRow3 = NonNullable<ReturnType<typeof tableColumnRows3>>[number];
             kind === 'counts' && !form.id ? tr('ui.equipment.text0534') : tr('ui.equipment.text0275')
           }}</ElButton
           ><ElButton
-            v-if="form.id && form.status === '草稿' && auth.can(menu, PermissionAction.DELETE)"
+            v-if="form.id && form.status === InventoryOperationStatus.DRAFT && auth.can(menu, PermissionAction.DELETE)"
             :disabled="busy"
             @click="remove"
             >{{ tr('ui.equipment.text0146') }}</ElButton
           ><ElButton
-            v-if="form.id && form.status === '草稿' && auth.can(menu, confirmAction)"
+            v-if="form.id && form.status === InventoryOperationStatus.DRAFT && auth.can(menu, confirmAction)"
             type="primary"
             :disabled="busy || guard.dirty.value"
             @click="confirm()"
             >{{ kind === 'transfers' ? tr('ui.equipment.text0535') : tr('ui.equipment.text0494') }}</ElButton
           ><ElButton
-            v-if="form.status === '在途' && auth.can(menu, PermissionAction.STOCK_IN)"
+            v-if="form.status === InventoryOperationStatus.IN_TRANSIT && auth.can(menu, PermissionAction.STOCK_IN)"
             type="primary"
             :disabled="busy"
             @click="confirm(true)"

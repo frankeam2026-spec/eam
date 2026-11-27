@@ -39,6 +39,17 @@ export type NotificationChannels = {
   publicUrl: string;
   appStatus: string;
 };
+export const DeliveryStatus = {
+  PENDING: 'PENDING',
+  SENDING: 'SENDING',
+  SENT: 'SENT',
+  FAILED: 'FAILED',
+  UNKNOWN: 'UNKNOWN',
+  MISSING_ADDRESS: 'MISSING_ADDRESS',
+  DISABLED: 'DISABLED',
+  NOT_INTEGRATED: 'NOT_INTEGRATED',
+  CANCELLED: 'CANCELLED',
+} as const;
 export type Delivery = {
   id: string;
   channel: string;

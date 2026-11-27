@@ -1,4 +1,15 @@
-import { request } from './api';
+import { listEquipment, request, type EquipmentRecord } from './api';
+
+/** 表格只展示服务端分页返回的设备。子设备关系留给资料维护，避免展开关系时重复显示设备。 */
+export function flatEquipmentRows(rows: EquipmentRecord[]): EquipmentRecord[] {
+  return rows.map((row) => (row.children?.length ? { ...row, children: undefined } : row));
+}
+
+export async function listEquipmentChoices(q: string, page: number, size: number) {
+  const result = await listEquipment({ keyword: q, page, size });
+  return { ...result, data: flatEquipmentRows(result.data) };
+}
+
 export type SelectorRow = {
   id: string;
   name: string;

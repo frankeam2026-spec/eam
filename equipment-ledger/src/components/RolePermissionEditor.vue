@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ActivationStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { enumLabel } from '../i18n';import { tr } from '../i18n';
 
@@ -20,7 +21,7 @@ type Org = {
   name: string;
   type: '集团' | '公司' | '部门';
   parentId: string;
-  status: '启用' | '停用';
+  status: ActivationStatus;
 };
 const grants = defineModel<MenuGrants>({ required: true });
 const props = defineProps<{ orgs: Org[] }>();
@@ -58,7 +59,7 @@ function allGroups(collapse: boolean) {
 }
 type DepartmentNode = { id: string; label: string; disabled: boolean; children: DepartmentNode[] };
 const departmentTree = computed(() => {
-  const active = props.orgs.filter((org) => org.status === '启用');
+  const active = props.orgs.filter((org) => org.status === ActivationStatus.ENABLED);
   const ids = new Set(active.map((org) => org.id));
   function branch(parent: string, seen = new Set<string>()): DepartmentNode[] {
     return active

@@ -3,13 +3,14 @@ package com.windasoft.eam.service.knowledge;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.windasoft.eam.dto.knowledge.KnowledgeViews.Citation;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class KnowledgeAnswerServiceTest {
   final KnowledgeRetrievalService retrieval=mock(KnowledgeRetrievalService.class);
   final KnowledgeAnswerService service=new KnowledgeAnswerService(retrieval,new ObjectMapper(),"","","test",true);
-  final List<Map<String,Object>> sources=List.of(Map.of("chunkId","100","title","Manual","pageNo",2));
+  final List<Citation> sources = List.of(new Citation("100", "8", "9", "Manual", 2, "excerpt", true, null));
   @Test void equipmentAndUnknownIntentsNeverFallThroughToVectorRetrieval() throws Exception {
     var router=mock(AiQuestionRouter.class);var equipment=mock(AiEquipmentQueryService.class);
     org.springframework.test.util.ReflectionTestUtils.setField(service,"router",router);

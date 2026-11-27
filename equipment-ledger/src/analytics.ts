@@ -3,6 +3,14 @@ import { tr } from './i18n';
 import { request } from './api';
 import type { OverviewBlock, OverviewLayout } from './homeOverview';
 export type AnalyticsPeriod = { preset: string; from?: string; to?: string };
+export const AnalyticsResultStatus = {
+  OK: 'ok',
+  EMPTY: 'empty',
+  DATA_MISSING: 'data_missing',
+  FORBIDDEN: 'forbidden',
+  ERROR: 'error',
+} as const;
+export type AnalyticsResultStatus = (typeof AnalyticsResultStatus)[keyof typeof AnalyticsResultStatus];
 export type AnalyticsMetric = {
   id: string;
   name: string;
@@ -45,7 +53,7 @@ export type AnalysisRow = Record<string, any>;
 export type AnalyticsResult = {
   id: string;
   metric: string;
-  status: 'ok' | 'empty' | 'data_missing' | 'forbidden' | 'error';
+  status: AnalyticsResultStatus;
   message?: string;
   rows?: AnalysisRow[];
   summary?: AnalysisRow;

@@ -1,3 +1,4 @@
+import { ActivationStatus, type RepairOrderStatus } from './statusCodes';
 import { PermissionAction } from './permissionActions';
 import { tr } from './i18n';
 import { currentLocale } from './i18n';
@@ -127,7 +128,8 @@ export type RepairRecord = import('./businessConfig').CustomRecord & {
   assignee: string;
   approvalGate?: string;
   reporterUserId?: string;
-  status: '审批中' | '待提交' | '待派工' | '待接单' | '处理中' | '挂起' | '待验收' | '已完成' | '已撤销';
+  status: RepairOrderStatus;
+  canClaim?: boolean;
   repairAction: string;
   downtimeMinutes: number;
   reportedAt: string;
@@ -142,7 +144,7 @@ export type OrganizationRecord = {
   parentId: string;
   disabled?: boolean;
   manager: string;
-  status: '启用' | '停用';
+  status: ActivationStatus;
 };
 export type SystemUserRecord = {
   id: string;
@@ -154,7 +156,7 @@ export type SystemUserRecord = {
   emailVersion?: number;
   orgId: string;
   roleIds: string[];
-  status: '启用' | '停用';
+  status: ActivationStatus;
   password?: string;
 };
 export type CurrentUser = {
@@ -171,7 +173,7 @@ export type SystemRoleRecord = {
   code: string;
   name: string;
   description: string;
-  status: '启用' | '停用';
+  status: ActivationStatus;
   menuPermissions: import('./rolePermissions').MenuGrants;
   dataScope?: string;
   orgIds?: string[];
@@ -444,7 +446,7 @@ export async function saveBase(tab: string, item: Partial<BaseRecord>, isNew: bo
     name: item.name,
     parentId: item.parentId || null,
     precision: item.precision || 0,
-    status: item.status === '停用' ? 0 : 1,
+    status: item.status === ActivationStatus.DISABLED ? 0 : 1,
     sortNo: item.sortNo || 0,
   };
   return request<{ data: BaseRecord }>(
@@ -455,7 +457,7 @@ export async function saveBase(tab: string, item: Partial<BaseRecord>, isNew: bo
 export async function changeBaseStatus(tab: string, item: { id: string }, status: string) {
   return request(`/base-data/${basePaths[tab]}/${item.id}/status`, {
     method: 'PATCH',
-    body: JSON.stringify({ status: status === '启用' ? 1 : 0 }),
+    body: JSON.stringify({ status: status === ActivationStatus.ENABLED ? 1 : 0 }),
   });
 }
 export async function deleteBase(tab: string, id: string) {
@@ -471,7 +473,7 @@ export async function saveOrganization(item: Partial<OrganizationRecord>, isNew:
     type: item.type,
     parentId: item.parentId || null,
     manager: item.manager,
-    status: item.status === '停用' ? 0 : 1,
+    status: item.status === ActivationStatus.DISABLED ? 0 : 1,
   };
   return request<{ data: OrganizationRecord }>(
     isNew ? '/system/organizations' : '/system/organizations/' + item.id,
@@ -515,7 +517,7 @@ export async function saveSystemUser(item: Partial<SystemUserRecord>, isNew: boo
     emailVersion: item.emailVersion,
     orgId: item.orgId,
     roleIds: item.roleIds || [],
-    status: item.status === '停用' ? 0 : 1,
+    status: item.status === ActivationStatus.DISABLED ? 0 : 1,
     password: item.password || '',
   };
   return request<{ data: SystemUserRecord }>(isNew ? '/system/users' : '/system/users/' + item.id, {
@@ -536,10 +538,10 @@ export async function batchSystemUsers(
     body: JSON.stringify({ ids, operation, ...values }),
   });
 }
-export async function setSystemUserStatus(id: string, status: '启用' | '停用') {
+export async function setSystemUserStatus(id: string, status: ActivationStatus) {
   return request<{ data: SystemUserRecord }>(`/system/users/${id}/status`, {
     method: 'PATCH',
-    body: JSON.stringify({ status: status === '启用' ? 1 : 0 }),
+    body: JSON.stringify({ status: status === ActivationStatus.ENABLED ? 1 : 0 }),
   });
 }
 export async function listSystemRoles() {
@@ -550,7 +552,7 @@ export async function saveSystemRole(item: Partial<SystemRoleRecord>, isNew: boo
     code: item.code,
     name: item.name,
     description: item.description,
-    status: item.status === '停用' ? 0 : 1,
+    status: item.status === ActivationStatus.DISABLED ? 0 : 1,
     menuPermissions: item.menuPermissions || {},
   };
   return request<{ data: SystemRoleRecord }>(isNew ? '/system/roles' : '/system/roles/' + item.id, {
@@ -595,7 +597,28 @@ export type EquipmentHistory = {
   installedSpares: InstalledSpare[];
 };
 export function equipmentHistory(id: string) {
-  return request<EquipmentHistory>(`/equipment/${id}/history`);
+  return request<EquipmentHistory>(`/equipment/${id}/history?includeRepairs=false`);
+}
+
+export type EquipmentRepairRange = 'RECENT' | 'ALL' | 'CUSTOM';
+export type EquipmentRepairBucket = { key: string; label: string; count: number };
+export type EquipmentRepairHistory = {
+  period: { range: EquipmentRepairRange; start: string | null; end: string | null; timeField: 'reportedAt' };
+  data: (HistoryRow & { id: string })[];
+  page: { number: number; size: number; total: number };
+  faultTypes: EquipmentRepairBucket[];
+  faultCauses: EquipmentRepairBucket[];
+};
+export function equipmentRepairHistory(
+  id: string,
+  query: { range: EquipmentRepairRange; start: string; end: string; page: number; size: number },
+) {
+  const params = new URLSearchParams({ range: query.range, page: String(query.page), size: String(query.size) });
+  if (query.range === 'CUSTOM') {
+    params.set('start', query.start);
+    params.set('end', query.end);
+  }
+  return request<EquipmentRepairHistory>(`/equipment/${id}/repair-history?${params}`);
 }
 export function batchEquipment(
   ids: string[],

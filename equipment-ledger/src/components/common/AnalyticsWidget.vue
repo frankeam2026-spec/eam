@@ -15,6 +15,7 @@ import { analyticsSeries, categoryColor } from './analyticsPalette';
 import AnalyticsChart from './AnalyticsChart.vue';
 import AppBusinessTable from './AppBusinessTable.vue';
 import {
+  AnalyticsResultStatus,
   qualityLabels,
   type AnalyticsMetric,
   type AnalyticsResult,
@@ -164,7 +165,7 @@ function chartClick(p: { dataIndex: number; seriesIndex: number }) {
         @update:model-value="emit('currency', String($event))"
         ><ElOption v-for="c in result.currencies" :key="c" :label="c" :value="c" /></ElSelect
       ><ElButton
-        v-if="result && result.status === 'ok'"
+        v-if="result && result.status === AnalyticsResultStatus.OK"
         type="primary"
         link
         :disabled="interactive === false"
@@ -174,21 +175,21 @@ function chartClick(p: { dataIndex: number; seriesIndex: number }) {
     </div>
     <ElSkeleton v-if="loading && !result" :rows="4" animated />
     <ElAlert
-      v-else-if="error || result?.status === 'error'"
+      v-else-if="error || result?.status === AnalyticsResultStatus.ERROR"
       :title="error || result?.message || tr('ui.equipment.text0160')"
       type="error"
       :closable="false"
       ><ElButton link type="primary" @click="emit('retry')">{{ tr('ui.equipment.text0299') }}</ElButton></ElAlert
     >
-    <p v-else-if="result?.status === 'forbidden'" class="analysis-empty">
+    <p v-else-if="result?.status === AnalyticsResultStatus.FORBIDDEN" class="analysis-empty">
       {{ tr('ui.equipment.text1308') }}
     </p>
     <p
-      v-else-if="result?.status === 'empty' || result?.status === 'data_missing'"
+      v-else-if="result?.status === AnalyticsResultStatus.EMPTY || result?.status === AnalyticsResultStatus.DATA_MISSING"
       class="analysis-empty"
     >
       {{
-        result.status === 'data_missing'
+        result.status === AnalyticsResultStatus.DATA_MISSING
           ? tr('ui.equipment.text1309')
           : tr('ui.equipment.text1310')
       }}

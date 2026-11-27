@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ActivationStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { isDepartmentCustomColumn } from '../businessConfig';
 import DepartmentValuesText from '../components/common/DepartmentValuesText.vue';
@@ -57,6 +58,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { useBaseDataStore } from '../stores/baseData';
 import * as api from '../api';
+import { flatEquipmentRows } from '../selectors';
 import TreeSelect, { type TreeSelectNode } from '../components/TreeSelect.vue';
 import EquipmentEditor from '../components/EquipmentEditor.vue';
 import { confirmAction } from '../services/dialog';
@@ -97,7 +99,7 @@ const auth = useAuthStore();
 
 const baseData = useBaseDataStore();
 
-const { currentCompany, currentDepartment, grantedActions } = storeToRefs(auth);
+const { grantedActions } = storeToRefs(auth);
 
 const { categoryData, locationData, unitData, useStateData, sourceData } = storeToRefs(baseData);
 
@@ -410,17 +412,17 @@ function loadEquipmentColumns(): string[] {
 
 const visibleKeys = ref<string[]>(loadEquipmentColumns());
 
-const activeCategories = computed(() => categoryData.value.filter((x) => x.status === '启用'));
+const activeCategories = computed(() => categoryData.value.filter((x) => x.status === ActivationStatus.ENABLED));
 
 const categoryTreeOptions = computed<TreeSelectNode[]>(() => activeCategories.value);
 
 const locationTreeOptions = computed<TreeSelectNode[]>(() =>
-  locationData.value.filter((x) => x.status === '启用'),
+  locationData.value.filter((x) => x.status === ActivationStatus.ENABLED),
 );
 
 const filtered = computed(() => rows.value);
 const pageCount = computed(() => Math.max(1, Math.ceil(serverTotal.value / pageSize.value)));
-const pageRows = computed(() => rows.value);
+const pageRows = computed(() => flatEquipmentRows(rows.value));
 function cell(row: Equipment, key: string) {
   if (key === 'functionLocation') return normalizeLocationPath(row.functionLocation);
   return key.startsWith('custom:') ? customCell(row, key) : (row[key as keyof Equipment] ?? '');
@@ -575,9 +577,10 @@ function create() {
     category: '',
     model: '',
     serial: '',
-    company: currentCompany.value,
-    department: currentDepartment.value,
-    departmentOrgId: currentDepartment.value ? auth.user?.orgId || '' : '',
+    company: '',
+    department: '',
+    departmentOrgId: '',
+    departmentPath: '',
     owner: '',
     brand: '',
     state: '正常',
@@ -612,7 +615,8 @@ function create() {
 }
 
 function edit(row: Equipment) {
-  const draft = JSON.parse(JSON.stringify(row)) as Equipment;
+  const source = rows.value.find((item) => item.id === row.id) ?? row;
+  const draft = JSON.parse(JSON.stringify(source)) as Equipment;
   isNew.value = false;
   editing.value = {
     ...draft,

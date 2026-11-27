@@ -1,6 +1,7 @@
 package com.windasoft.eam.service.knowledge;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.windasoft.eam.dto.knowledge.KnowledgeViews.Citation;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
@@ -89,12 +90,13 @@ public class KnowledgeAnswerService {
       return validate(content,sources);
     }finally{capacity.release();}
   }
-  Object validate(String content,List<Map<String,Object>> sources) throws Exception {
+  Object validate(String content,List<Citation> sources) throws Exception {
     var result=json.readTree(content);
     if(!result.path("answer").isTextual() || result.path("answer").asText().isBlank() || result.path("answer").asText().length()>10000 || !result.path("citationIds").isArray())
       throw new IllegalStateException("模型回答格式无效，请重试");
-    var allowed=new HashMap<String,Map<String,Object>>();sources.forEach(s->allowed.put(s.get("chunkId").toString(),s));
-    var cited=new LinkedHashMap<String,Map<String,Object>>();
+    var allowed = new HashMap<String, Citation>();
+    sources.forEach(source -> allowed.put(source.chunkId(), source));
+    var cited = new LinkedHashMap<String, Citation>();
     for(var id:result.path("citationIds")){
       if(!id.isTextual() || !allowed.containsKey(id.asText()))throw new IllegalStateException("回答引用未通过核对，请重试");
       cited.put(id.asText(),allowed.get(id.asText()));

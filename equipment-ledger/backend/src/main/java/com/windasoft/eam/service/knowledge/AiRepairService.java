@@ -2,7 +2,7 @@ package com.windasoft.eam.service.knowledge;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.windasoft.eam.domain.system.PermissionAction;
-import com.windasoft.eam.dto.knowledge.RepairAssistViews.Citation;
+import com.windasoft.eam.dto.knowledge.KnowledgeViews.Citation;
 import com.windasoft.eam.dto.knowledge.RepairAssistViews.Draft;
 import com.windasoft.eam.dto.knowledge.RepairAssistViews.Transcript;
 import com.windasoft.eam.entity.repair.RepairOrder;
@@ -53,7 +53,7 @@ public class AiRepairService {
         || text == null
         || text.length() > 5000) throw new IllegalArgumentException("辅助请求参数无效");
     var facts = new LinkedHashMap<String, Object>();
-    var sources = List.<Map<String, Object>>of();
+    var sources = List.<Citation>of();
     Long sourceEquipment = null;
     if (mode.equals("REPORT")) permissions.require("repair", PermissionAction.REPORT);
     else {
@@ -170,8 +170,7 @@ public class AiRepairService {
     }
     if (!sources.isEmpty()) retrieval.recheck(sources, sourceEquipment);
     // 来源在生成完成后已重新核验，响应只返回界面使用的引用字段。
-    return new Draft(result.path("text").asText(), List.copyOf(missingInfo), sources.stream()
-        .map(source -> json.convertValue(source, Citation.class)).toList());
+    return new Draft(result.path("text").asText(), List.copyOf(missingInfo), sources);
   }
 
   public Transcript transcribe(byte[] audio) throws Exception {

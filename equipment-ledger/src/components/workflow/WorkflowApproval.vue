@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { WorkflowInstanceStatus, WorkflowApprovalStatus } from '../../statusCodes';
 import { tr } from '../../i18n';
 import { formatDateTime } from '../../utils/dateTime';
 import { computed, ref } from 'vue';
@@ -31,20 +32,20 @@ const nodeStates = computed(() => {
   if (!round) return states;
   for (const n of round.nodes || []) {
     const approvals = round.approvals.filter((a) => a.node_key === n.key);
-    if (approvals.some((a) => a.state === 'REJECTED')) states[n.key] = 'REJECTED';
-    else if (approvals.some((a) => a.state === 'PENDING')) states[n.key] = 'PENDING';
-    else if (approvals.some((a) => a.state === 'APPROVED')) states[n.key] = 'APPROVED';
+    if (approvals.some((a) => a.state === WorkflowApprovalStatus.REJECTED)) states[n.key] = WorkflowApprovalStatus.REJECTED;
+    else if (approvals.some((a) => a.state === WorkflowApprovalStatus.PENDING)) states[n.key] = WorkflowApprovalStatus.PENDING;
+    else if (approvals.some((a) => a.state === WorkflowApprovalStatus.APPROVED)) states[n.key] = WorkflowApprovalStatus.APPROVED;
     else if (approvals.length) states[n.key] = 'CANCELLED';
-    if (!n.parentKey && (n.type === 'START' || (n.type === 'END' && round.state === 'APPROVED')))
-      states[n.key] = 'APPROVED';
+    if (!n.parentKey && (n.type === 'START' || (n.type === 'END' && round.state === WorkflowInstanceStatus.APPROVED)))
+      states[n.key] = WorkflowApprovalStatus.APPROVED;
     if (round.events.some((e) => e.nodeKey === n.key && ['BRANCH', 'SCRIPT'].includes(e.type)))
-      states[n.key] = 'APPROVED';
+      states[n.key] = WorkflowApprovalStatus.APPROVED;
   }
   return states;
 });
 const mine = computed(
   () =>
-    current.value?.approvals.filter((a) => a.user_id === auth.user?.id && a.state === 'PENDING') ||
+    current.value?.approvals.filter((a) => a.user_id === auth.user?.id && a.state === WorkflowApprovalStatus.PENDING) ||
     [],
 );
 const pending = computed(
@@ -99,7 +100,7 @@ async function withdraw() {
 <template>
   <section v-if="rounds.length" class="content requisition-approval">
     <h3>{{ tr('workflow.ui.001') }}</h3>
-    <div v-if="pending && current?.state === 'RUNNING'" class="approval-actions">
+    <div v-if="pending && current?.state === WorkflowInstanceStatus.RUNNING" class="approval-actions">
       <ElSelect
         v-if="mine.length > 1"
         :model-value="pending.id"
@@ -118,7 +119,7 @@ async function withdraw() {
       }}</ElButton>
     </div>
     <ElButton
-      v-if="current?.state === 'RUNNING' && applicantId === auth.user?.id"
+      v-if="current?.state === WorkflowInstanceStatus.RUNNING && applicantId === auth.user?.id"
       :loading="busy"
       @click="withdraw"
       >{{ tr('workflow.ui.005') }}</ElButton

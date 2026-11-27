@@ -12,14 +12,6 @@ public class EquipmentExperienceRepository {
     this.db = db;
   }
 
-  public List<Map<String, Object>> listMaintenanceIds(long tenantId, Object eid) {
-    return db.queryForList(
-        "SELECT CAST(id AS CHAR) id FROM v_maintenance_task WHERE tenant_id=? AND"
-            + " equipment_id=?",
-        tenantId,
-        eid);
-  }
-
   public Map<String, String> userNames(long tenant, Set<String> ids) {
     if (ids.isEmpty()) return Map.of();
     var args = new ArrayList<Object>();

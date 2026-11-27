@@ -6,6 +6,9 @@ import static org.mockito.Mockito.*;
 
 import com.windasoft.eam.dto.equipment.EquipmentInstalledSpareView;
 import com.windasoft.eam.dto.experience.EquipmentAttentionItem;
+import com.windasoft.eam.dto.experience.EquipmentExperienceViews.Counts;
+import com.windasoft.eam.dto.experience.EquipmentTaskSummary;
+import com.windasoft.eam.dto.experience.EquipmentTaskSummary.Labels;
 import com.windasoft.eam.entity.equipment.Equipment;
 import com.windasoft.eam.entity.repair.RepairOrder;
 import com.windasoft.eam.repository.equipment.EquipmentQueryRepository;
@@ -13,7 +16,7 @@ import com.windasoft.eam.repository.experience.EquipmentExperienceRepository;
 import com.windasoft.eam.repository.repair.RepairQueryRepository;
 import com.windasoft.eam.service.equipment.EquipmentInstalledSpareService;
 import com.windasoft.eam.service.inspection.InspectionListService;
-import com.windasoft.eam.service.maintenance.MaintenanceService;
+import com.windasoft.eam.service.maintenance.MaintenanceListService;
 import com.windasoft.eam.service.repair.RepairWorkflowService;
 import com.windasoft.eam.service.system.AuthContext;
 import com.windasoft.eam.service.system.PermissionService;
@@ -31,7 +34,7 @@ class EquipmentExperienceServiceTest {
   AuthContext auth = mock(AuthContext.class);
   PermissionService permissions = mock(PermissionService.class);
   RepairWorkflowService repair = mock(RepairWorkflowService.class);
-  MaintenanceService maintenance = mock(MaintenanceService.class);
+  MaintenanceListService maintenance = mock(MaintenanceListService.class);
   InspectionListService inspectionLists = mock(InspectionListService.class);
   AnomalyService anomalies = mock(AnomalyService.class);
   EquipmentInstalledSpareService installedSpares = mock(EquipmentInstalledSpareService.class);
@@ -65,35 +68,15 @@ class EquipmentExperienceServiceTest {
             installedSpares);
   }
 
-  Map<String, Object> task(String id, String status, String deadline) {
-    return new HashMap<>(
-        Map.of(
-            "id",
-            id,
-            "code",
-            "BY-" + id,
-            "status",
-            status,
-            "planName",
-            "保养计划",
-            "expiresDate",
-            deadline,
-            "createdAt",
-            "2026-10-15 10:00:00",
-            "owners",
-            List.of("11", "12"),
-            "ownerId",
-            ""));
+  EquipmentTaskSummary task(long id, String status, String deadline) {
+    return new EquipmentTaskSummary(id, "BY-" + id, "maintenance", status,
+        "2026-10-15 10:00:00", deadline, null,
+        new Labels("保养计划", null, null, List.of("11", "12")));
   }
 
   @SuppressWarnings("unchecked")
   Map<String, Object> result(Object value) {
     return (Map<String, Object>) value;
-  }
-
-  @SuppressWarnings("unchecked")
-  List<EquipmentAttentionItem> items(Object value) {
-    return (List<EquipmentAttentionItem>) value;
   }
 
   @Test
@@ -108,27 +91,26 @@ class EquipmentExperienceServiceTest {
 
   @Test
   void countsAreFullButPreviewCappedAndPagesStable() {
-    var tasks = new ArrayList<Map<String, Object>>();
+    var tasks = new ArrayList<EquipmentTaskSummary>();
     for (int i = 1; i <= 8; i++)
-      tasks.add(task(String.valueOf(i), "待执行", i == 1 ? "2000-01-01" : ""));
-    tasks.add(task("99", "已完成", "2000-01-01"));
-    tasks.add(task("98", "已作废", "2000-01-01"));
-    when(repo.listMaintenanceIds(1L, 1L)).thenReturn(tasks);
-    when(maintenance.tasks()).thenReturn(tasks);
-    var overview = result(service.overview(1L));
-    assertEquals(8, result(overview.get("counts")).get("maintenance"));
-    assertEquals(5, items(overview.get("tasks")).size());
-    var preview = items(overview.get("tasks"));
+      tasks.add(task(i, "待执行", i == 1 ? "2000-01-01" : ""));
+    tasks.add(task(99L, "已完成", "2000-01-01"));
+    tasks.add(task(98L, "已作废", "2000-01-01"));
+    when(maintenance.equipmentTaskSummaries(1L)).thenReturn(tasks);
+    var overview = service.overview(1L);
+    assertEquals(8, overview.counts().maintenance());
+    var preview = overview.tasks();
+    assertEquals(5, preview.size());
     assertTrue(preview.getFirst().overdue());
     assertEquals("张工、李工", preview.getFirst().owner());
-    var page = result(service.attention(1L, "maintenance", 2, 5));
-    assertEquals(8, page.get("total"));
-    assertEquals(3, items(page.get("data")).size());
-    assertTrue((boolean) page.get("accessible"));
+    var page = service.attention(1L, "maintenance", 2, 5);
+    assertEquals(8, page.total());
+    assertEquals(3, page.data().size());
+    assertTrue(page.accessible());
     assertEquals(
         8,
         new HashSet<>(
-                java.util.stream.Stream.concat(preview.stream(), items(page.get("data")).stream())
+                java.util.stream.Stream.concat(preview.stream(), page.data().stream())
                     .map(EquipmentAttentionItem::id)
                     .toList())
             .size());
@@ -141,12 +123,11 @@ class EquipmentExperienceServiceTest {
     r.setOrderNo("wx-0007");
     r.setStatus("处理中");
     when(repairHistory.historyByEquipment(1L, 1L, "EQ-TEST")).thenReturn(List.of(r));
-    var result = result(service.overview(1L));
-    var access = result(result.get("access"));
-    assertEquals(true, access.get("repair"));
-    assertEquals(false, access.get("maintenance"));
-    assertEquals(false, result(service.attention(1L, "inspection", 1, 10)).get("accessible"));
-    assertEquals(true, result(service.attention(1L, "all", 1, 10)).get("accessible"));
+    var access = service.overview(1L).access();
+    assertTrue(access.repair());
+    assertFalse(access.maintenance());
+    assertFalse(service.attention(1L, "inspection", 1, 10).accessible());
+    assertTrue(service.attention(1L, "all", 1, 10).accessible());
   }
 
   @Test
@@ -156,7 +137,7 @@ class EquipmentExperienceServiceTest {
     r.setStatus("处理中");
     when(repairHistory.historyByEquipment(1L, 1L, "EQ-TEST")).thenReturn(List.of(r));
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(repair).viewAllowed(r);
-    assertEquals(0, result(result(service.overview(1L)).get("counts")).get("repair"));
+    assertEquals(0, service.overview(1L).counts().repair());
     assertEquals(0, result(service.events(1L, "", 1, 10, "desc")).get("total"));
   }
 
@@ -211,11 +192,10 @@ class EquipmentExperienceServiceTest {
     older.setInstalledAt("2026-10-01");
     older.setQuantity(new java.math.BigDecimal("5.00"));
     when(installedSpares.list(1L, 1L)).thenReturn(List.of(older, newer));
-    var data = result(service.overview(1L));
-    assertEquals(2, data.get("installedTotal"));
-    assertEquals("2", result(((List<?>) data.get("installed")).getFirst()).get("id"));
+    var data = service.overview(1L);
+    assertEquals(2, data.installedTotal());
+    assertEquals("2", data.installed().getFirst().getId());
     verify(installedSpares).list(1L, 1L);
-    assertFalse(data.containsKey("totalQuantity"));
   }
 
   @Test
@@ -228,36 +208,13 @@ class EquipmentExperienceServiceTest {
     closed.setId(8L);
     closed.setStatus("已完成");
     when(repairHistory.historyByEquipment(1L, 1L, "EQ-TEST")).thenReturn(List.of(r, closed));
-    var pm = task("3", "待执行", "");
-    when(repo.listMaintenanceIds(1L, 1L)).thenReturn(List.of(pm));
-    when(maintenance.tasks()).thenReturn(List.of(pm));
-    var check =
-        new HashMap<String, Object>(
-            Map.of(
-                "id",
-                "4",
-                "code",
-                "XJ-0004",
-                "status",
-                "执行中",
-                "kind",
-                "daily",
-                "ownerId",
-                "11",
-                "expiresAt",
-                "2000-01-01T12:00:00",
-                "equipment",
-                List.of(Map.of("id", "1"))));
-    var other = new HashMap<>(check);
-    other.put("id", "99");
-    other.put("equipment", List.of(Map.of("id", "2")));
-    var approved = new HashMap<>(check);
-    approved.put("id", "45");
-    approved.put("status", "已审核");
-    var expired = new HashMap<>(check);
-    expired.put("id", "46");
-    expired.put("status", "过期作废");
-    when(inspectionLists.tasks()).thenReturn(List.of(check, other, approved, expired));
+    when(maintenance.equipmentTaskSummaries(1L)).thenReturn(List.of(task(3, "待执行", "")));
+    var labels = new Labels(null, null, "点检设备", List.of("12"));
+    var check = new EquipmentTaskSummary(4L, "XJ-0004", "daily", "执行中", "",
+        "2000-01-01T12:00:00", 11L, labels);
+    var approved = new EquipmentTaskSummary(45L, "XJ-0045", "daily", "已审核", "", "", null, labels);
+    var expired = new EquipmentTaskSummary(46L, "XJ-0046", "daily", "过期作废", "", "", null, labels);
+    when(inspectionLists.equipmentTaskSummaries(1L)).thenReturn(List.of(check, approved, expired));
     var open =
         Map.<String, Object>of(
             "id",
@@ -277,14 +234,15 @@ class EquipmentExperienceServiceTest {
     resolved.put("status", "已消除");
     when(anomalies.list(eq(""), eq(1L), anyInt(), eq(100), eq(false)))
         .thenReturn(Map.of("data", List.of(open, resolved), "total", 2));
-    var data = result(service.overview(1L));
-    assertEquals(
-        Map.of("repair", 1, "maintenance", 1, "inspection", 1, "anomaly", 1), data.get("counts"));
-    assertEquals("inspection", items(data.get("tasks")).getFirst().kind());
-    assertEquals("日常点检", items(data.get("tasks")).getFirst().source());
-    assertEquals(1, result(service.attention(1L, "anomaly", 1, 10)).get("total"));
+    var data = service.overview(1L);
+    assertEquals(new Counts(1, 1, 1, 1), data.counts());
+    assertEquals("inspection", data.tasks().getFirst().kind());
+    assertEquals("日常点检", data.tasks().getFirst().source());
+    assertEquals("张工", data.tasks().getFirst().owner());
+    var anomalyPage = service.attention(1L, "anomaly", 1, 10);
+    assertEquals(1, anomalyPage.total());
     assertEquals(
         "YC-0005",
-        items(result(service.attention(1L, "anomaly", 1, 10)).get("data")).getFirst().code());
+        anomalyPage.data().getFirst().code());
   }
 }

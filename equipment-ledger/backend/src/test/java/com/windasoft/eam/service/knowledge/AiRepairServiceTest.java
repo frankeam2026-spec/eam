@@ -4,12 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.windasoft.eam.dto.knowledge.KnowledgeViews.Citation;
 import com.windasoft.eam.dto.repair.RepairContext;
 import com.windasoft.eam.entity.repair.RepairOrder;
 import com.windasoft.eam.service.repair.RepairDetailService;
 import com.windasoft.eam.service.system.PermissionService;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class AiRepairServiceTest {
@@ -66,7 +66,7 @@ class AiRepairServiceTest {
     order.setEquipmentId(42L);
     order.setDescription("old symptom");
     when(workflow.context(1)).thenReturn(new RepairContext(order, "P-103", false));
-    var sources = List.<Map<String, Object>>of(Map.of("chunkId", "7"));
+    var sources = List.of(new Citation("7", "8", "9", "Manual", 1, "excerpt", true, null));
     when(retrieval.retrieve(anyString(), eq(42L))).thenReturn(sources);
     when(gateway.post(anyString(), anyMap(), eq("CHAT"), anyDouble()))
         .thenReturn(

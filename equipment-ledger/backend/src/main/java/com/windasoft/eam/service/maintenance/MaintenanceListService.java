@@ -1,5 +1,7 @@
 package com.windasoft.eam.service.maintenance;
 
+import com.windasoft.eam.dto.experience.EquipmentTaskSummary;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.windasoft.eam.domain.system.PermissionAction;
@@ -68,6 +70,13 @@ public class MaintenanceListService {
       }
       throw error;
     }
+  }
+
+  /** 读取设备档案中的保养摘要，保留无菜单授权时任务参与人的既有查看范围。 */
+  @Transactional(readOnly = true)
+  public List<EquipmentTaskSummary> equipmentTaskSummaries(long equipmentId) {
+    return repository.equipmentTaskSummaries(auth.tenantId(), auth.userId(), equipmentId,
+        scope("tasks", PermissionAction.VIEW));
   }
 
   @Transactional(readOnly = true)

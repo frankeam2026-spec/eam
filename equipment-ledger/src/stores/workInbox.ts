@@ -1,4 +1,5 @@
-import { tr } from '../i18n';
+import { enumLabel, tr } from '../i18n';
+import { PermissionAction } from '../permissionActions';
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import { workInboxSummary, readWorkInbox, type InboxItem, type InboxSummary } from '../api';
@@ -83,7 +84,7 @@ export const useWorkInboxStore = defineStore('work-inbox', () => {
   function actionName(row: InboxItem) {
     if (Number(row.done)) return '查看';
     if (row.kind === '等待接单') return '跟进';
-    if (row.kind.includes('派工')) return '派工';
+    if (row.kind.includes(PermissionAction.DISPATCH)) return PermissionAction.DISPATCH;
     if (row.kind.includes('接单')) return '接单';
     if (row.kind.includes('审核')) return '审核';
     if (row.kind.includes('验收')) return '验收';
@@ -93,5 +94,8 @@ export const useWorkInboxStore = defineStore('work-inbox', () => {
     if (row.kind.includes('出库')) return '出库';
     return '处理';
   }
-  return { summary, error, refresh, read, destination, moduleName, actionName };
+  function actionLabel(row: InboxItem) {
+    return enumLabel('action', actionName(row));
+  }
+  return { summary, error, refresh, read, destination, moduleName, actionLabel };
 });

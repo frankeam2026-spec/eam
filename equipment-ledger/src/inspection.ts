@@ -1,3 +1,4 @@
+import { InspectionTaskStatus } from './statusCodes';
 import type { AcceptanceDecisionValue } from './config/acceptance';
 import { request, requestFile } from './api';
 import type { CustomRecord } from './businessConfig';
@@ -332,18 +333,18 @@ export const inspectionLabels: Record<InspectionKind, string> = {
   'periodic-tasks': '周期巡检任务',
 };
 export const inspectionStates = [
-  '未开始',
-  '待执行',
-  '执行中',
-  '挂起',
-  '待审核',
-  '已完成',
-  '已审核',
-  '审核不通过',
-  '已过期',
-  '过期作废',
-  '已作废',
-  '已免检',
+  InspectionTaskStatus.NOT_STARTED,
+  InspectionTaskStatus.PENDING,
+  InspectionTaskStatus.IN_PROGRESS,
+  InspectionTaskStatus.SUSPENDED,
+  InspectionTaskStatus.PENDING_REVIEW,
+  InspectionTaskStatus.COMPLETED,
+  InspectionTaskStatus.REVIEWED,
+  InspectionTaskStatus.REVIEW_REJECTED,
+  InspectionTaskStatus.EXPIRED,
+  InspectionTaskStatus.EXPIRED_CANCELLED,
+  InspectionTaskStatus.CANCELLED,
+  InspectionTaskStatus.EXEMPT,
 ];
 export function localTime(date = new Date()) {
   const pad = (v: number) => String(v).padStart(2, '0');

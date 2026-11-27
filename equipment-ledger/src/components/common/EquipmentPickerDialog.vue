@@ -3,15 +3,18 @@ import DepartmentText from './DepartmentText.vue';
 import { tr } from '../../i18n';
 
 import { ElButton } from 'element-plus';
-import { ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import AppDialog from './AppDialog.vue';
 import AppBusinessTable from './AppBusinessTable.vue';
 import ListSearchInput from './ListSearchInput.vue';
-import { listEquipment, type EquipmentRecord } from '../../api';
+import type { EquipmentRecord } from '../../api';
+import { flatEquipmentRows, listEquipmentChoices } from '../../selectors';
+import type { BusinessColumn } from './BusinessTable.types';
 const props = withDefaults(
   defineProps<{
     modelValue: boolean;
     multiple?: boolean;
+    showCategory?: boolean;
     excludedIds?: string[];
     loadRows?: (
       q: string,
@@ -36,21 +39,24 @@ const rows = ref<EquipmentRecord[]>([]),
   error = ref(''),
   loading = ref(false);
 let revision = 0;
+onBeforeUnmount(() => ++revision);
 async function load() {
   if (!props.modelValue) return;
   const seq = ++revision;
   loading.value = true;
   try {
-    const r = props.loadRows
-      ? await props.loadRows(applied.value, page.value, size.value)
-      : await listEquipment({ page: page.value, size: size.value, keyword: applied.value });
+    const r = await (props.loadRows ?? listEquipmentChoices)(applied.value, page.value, size.value);
     if (seq === revision) {
-      rows.value = r.data;
+      rows.value = props.loadRows ? flatEquipmentRows(r.data) : r.data;
       total.value = r.page.total;
       error.value = '';
     }
   } catch (e) {
-    if (seq === revision) error.value = e instanceof Error ? e.message : tr('ui.equipment.text1050');
+    if (seq === revision) {
+      rows.value = [];
+      total.value = 0;
+      error.value = e instanceof Error ? e.message : tr('ui.equipment.text1050');
+    }
   } finally {
     if (seq === revision) loading.value = false;
   }
@@ -60,32 +66,55 @@ watch(
   (open) => {
     ++revision;
     selected.value = [];
+    error.value = '';
+    loading.value = false;
     if (open) {
       q.value = applied.value = '';
-      page.value = 1;
       rows.value = [];
-      void load();
+      total.value = 0;
+      if (page.value === 1) void load();
+      else page.value = 1;
     }
   },
+  { immediate: true },
 );
 watch([page, size], load);
 function search() {
   applied.value = q.value.trim();
-  page.value = 1;
-  load();
+  if (page.value === 1) void load();
+  else page.value = 1;
 }
-const columns = [
-  { prop: 'code' as const, get label() { return tr('ui.equipment.text0078'); }, minWidth: 160, overflowTooltip: true },
-  { prop: 'name' as const, get label() { return tr('ui.equipment.text0081'); }, minWidth: 160, overflowTooltip: true },
-  { prop: 'model' as const, get label() { return tr('ui.equipment.text0091'); }, minWidth: 160, overflowTooltip: true },
-  { prop: 'department' as const, get label() { return tr('ui.equipment.text0098'); }, minWidth: 150 },
-];
+function canSelect(row: EquipmentRecord) {
+  return !props.excludedIds.includes(row.id);
+}
+function selectOne(row: EquipmentRecord) {
+  if (props.multiple || !canSelect(row)) return;
+  emit('select', row);
+  emit('update:modelValue', false);
+}
+const columns = computed<BusinessColumn<EquipmentRecord>[]>(() => {
+  const result: BusinessColumn<EquipmentRecord>[] = [
+    { prop: 'code', label: tr('ui.equipment.text0078'), minWidth: 160, overflowTooltip: true },
+    { prop: 'name', label: tr('ui.equipment.text0081'), minWidth: 160, overflowTooltip: true },
+  ];
+  if (props.showCategory) {
+    result.push({ prop: 'category', label: tr('ui.equipment.text1082'), minWidth: 150 });
+  }
+  result.push(
+    { prop: 'model', label: tr('ui.equipment.text0091'), minWidth: 160, overflowTooltip: true },
+    { prop: 'department', label: tr('ui.equipment.text0098'), minWidth: 150 },
+  );
+  if (props.multiple) {
+    result.push({ prop: 'brand', label: tr('ui.equipment.text0093'), minWidth: 120, overflowTooltip: true });
+  }
+  return result;
+});
 </script>
 <template>
   <AppDialog
     :model-value="modelValue"
     :title="tr('ui.equipment.text0220')"
-    width="920px"
+    :width="showCategory ? '1040px' : '920px'"
     @update:model-value="emit('update:modelValue', $event)"
     ><form @submit.prevent="search">
       <ListSearchInput v-model="q" :placeholder="tr('ui.equipment.text0389')" />
@@ -98,24 +127,19 @@ const columns = [
         v-model:selection="selected"
         :rows="rows"
         :selectable="multiple"
-        :can-select-row="(row) => !excludedIds.includes(String(row.id))"
-        :columns="
-          multiple
-            ? [...columns, { prop: 'brand', label: '品牌', minWidth: 120, overflowTooltip: true }]
-            : columns
-        "
+        :can-select-row="canSelect"
+        :columns="columns"
         :total="total"
         :loading="loading"
         :error="error"
         @retry="load"
+        @row-double-click="selectOne"
         ><template #department="{ row }"><DepartmentText :value="row.departmentPath || row.department" :department-id="row.departmentOrgId" /></template><template v-if="!multiple" #actions="{ row }"
           ><ElButton
             link
             type="primary"
-            @click="
-              emit('select', row as EquipmentRecord);
-              emit('update:modelValue', false);
-            "
+            :disabled="!canSelect(row as EquipmentRecord)"
+            @click="selectOne(row as EquipmentRecord)"
           >
             {{ tr('ui.equipment.text0848') }}
           </ElButton></template

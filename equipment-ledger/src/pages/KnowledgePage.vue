@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { KnowledgeDocumentStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import {
@@ -25,9 +26,8 @@ import KnowledgeVersionHistory from '../components/knowledge/KnowledgeVersionHis
 import KnowledgeCaseCreator from '../components/knowledge/KnowledgeCaseCreator.vue';
 import PagedChoiceField from '../components/common/PagedChoiceField.vue';
 import { ElCheckbox } from 'element-plus';
-import { listEquipment } from '../api';
+import { listEquipmentChoices, type SelectorRow } from '../selectors';
 import { useUnsavedChanges } from '../composables/useUnsavedChanges';
-import type { SelectorRow } from '../selectors';
 type Row = {
   id: string;
   title: string;
@@ -54,9 +54,6 @@ const binding = ref(false),
   bindingAll = ref(false),
   bindingIds = ref<string[]>([]),
   bindingOptions = ref<SelectorRow[]>([]);
-async function equipmentRows(q: string, page: number, size: number) {
-  return listEquipment({ q, page, size });
-}
 async function openBinding(row: Row) {
   try {
     const result = await request<{
@@ -301,7 +298,7 @@ function actions(value: unknown) {
     result.push({ label: tr('knowledge.index'), run: () => operation(row, 'index') });
   if (auth.can('knowledge', PermissionAction.PUBLISH) && row.parseStatus === 'READY')
     result.push({ label: tr('knowledge.publish'), run: () => operation(row, 'publish') });
-  if (auth.can('knowledge', PermissionAction.DISABLE) && row.status === 'PUBLISHED')
+  if (auth.can('knowledge', PermissionAction.DISABLE) && row.status === KnowledgeDocumentStatus.PUBLISHED)
     result.push({ label: tr('knowledge.disable'), run: () => operation(row, 'disable') });
   return result;
 }
@@ -335,7 +332,7 @@ onUnmounted(() => clearInterval(timer));
         :model-value="bindingIds"
         :options="bindingOptions"
         multiple
-        :load-rows="equipmentRows"
+        :load-rows="listEquipmentChoices"
         :columns="[
           { key: 'code', label: tr('xiaozhu.equipmentCode') },
           { key: 'name', label: tr('xiaozhu.equipmentName') },

@@ -1,4 +1,4 @@
-<script setup lang="ts">import { tr } from '../../i18n';
+<script setup lang="ts">import { enumLabel, tr } from '../../i18n';
 
 import { ElButton, ElBadge } from 'element-plus';
 import 'element-plus/es/components/badge/style/css';
@@ -141,14 +141,14 @@ onUnmounted(() => {
           class="app-content-button"
           ><div class="notification-row-head">
             <i v-if="channel === 'notification' && !Number(item.isRead)" class="unread-dot"></i
-            ><b>{{ inbox.moduleName(item.module) }} · {{ item.kind }}</b
+            ><b>{{ inbox.moduleName(item.module) }} · {{ enumLabel('status', item.kind) }}</b
             ><span v-if="channel === 'todo'" class="task-action"
-              >{{ inbox.actionName(item) }} <AppIcon name="Right"
+              >{{ inbox.actionLabel(item) }} <AppIcon name="Right"
             /></span>
           </div>
           <span v-if="channel === 'notification'"
             >{{ item.title
-            }}<template v-if="!item.title.includes(item.kind)"> · {{ item.kind }}</template></span
+            }}<template v-if="!item.title.includes(enumLabel('status', item.kind))"> · {{ enumLabel('status', item.kind) }}</template></span
           ><span v-else>{{ item.orderNo }} · {{ item.equipmentName }}</span
           ><small>{{ formatDateTime(item.time) }}</small></ElButton
         >

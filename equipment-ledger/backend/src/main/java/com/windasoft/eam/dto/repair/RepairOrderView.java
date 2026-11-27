@@ -1,5 +1,6 @@
 package com.windasoft.eam.dto.repair;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Map;
 
@@ -36,4 +37,5 @@ public record RepairOrderView(
     JsonNode collaborators,
     JsonNode processAttachments,
     String outsourceVendor,
-    Integer rowVersion) {}
+    Integer rowVersion,
+    @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canClaim) {}

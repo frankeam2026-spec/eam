@@ -48,6 +48,8 @@ class RepairQueryServiceTest {
     when(auth.tenantId()).thenReturn(10001L);
     when(auth.userId()).thenReturn(10L);
     when(mapper.selectPage(any(Page.class), any())).thenAnswer(call -> call.getArgument(0));
+    when(mapper.selectListPage(any(Page.class), any(), anyLong(), anyString(), anyString()))
+        .thenAnswer(call -> call.getArgument(0));
     when(mapper.selectCount(any())).thenReturn(0L);
     permissions = mock(PermissionService.class);
     service =
@@ -94,6 +96,8 @@ class RepairQueryServiceTest {
     assertEquals(2, result.page().getCurrent());
     assertEquals(20, result.page().getSize());
     assertEquals(7, result.counts().size());
+    verify(mapper).selectListPage(any(), any(), eq(10L), anyString(), anyString());
+    verify(mapper, never()).selectPage(any(Page.class), any());
   }
 
   @Test

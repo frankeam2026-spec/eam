@@ -1,5 +1,6 @@
 <script setup lang="ts">import { tr } from '../i18n';
 
+import { ActivationStatus } from '../statusCodes';
 import { computed } from 'vue';
 import { ElTreeSelect, ElTooltip } from 'element-plus';
 export type TreeSelectNode = {
@@ -40,7 +41,7 @@ type Option = {
   children: Option[];
 };
 const options = computed(() => {
-  const nodes = props.nodes.filter((node) => node.status !== '停用');
+  const nodes = props.nodes.filter((node) => node.status !== ActivationStatus.DISABLED);
   const ids = new Set(nodes.map((node) => node.id));
   function branch(parent: string, path: string[], visited: Set<string>): Option[] {
     return nodes

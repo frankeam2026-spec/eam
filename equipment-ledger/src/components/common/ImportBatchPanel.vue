@@ -1,5 +1,6 @@
 <script setup lang="ts">import { tr } from '../../i18n';
 
+import { ImportBatchStatus } from '../../statusCodes';
 import 'element-plus/es/components/steps/style/css';
 import 'element-plus/es/components/step/style/css';
 import 'element-plus/es/components/alert/style/css';
@@ -82,21 +83,21 @@ const stateNames: Record<ImportState, string> = {
 };
 const processing = computed(
   () =>
-    uploading.value || batch.value?.state === 'VALIDATING' || batch.value?.state === 'IMPORTING',
+    uploading.value || batch.value?.state === ImportBatchStatus.VALIDATING || batch.value?.state === ImportBatchStatus.IMPORTING,
 );
 const step = computed(() =>
   !batch.value
     ? 0
-    : batch.value.state === 'SUCCEEDED'
+    : batch.value.state === ImportBatchStatus.SUCCEEDED
       ? 3
-      : batch.value.state === 'IMPORTING'
+      : batch.value.state === ImportBatchStatus.IMPORTING
         ? 2
         : 1,
 );
 const statusType = computed(() =>
-  batch.value?.state === 'SUCCEEDED' || batch.value?.state === 'READY'
+  batch.value?.state === ImportBatchStatus.SUCCEEDED || batch.value?.state === ImportBatchStatus.READY
     ? 'success'
-    : batch.value?.state === 'INVALID' || batch.value?.state === 'FAILED'
+    : batch.value?.state === ImportBatchStatus.INVALID || batch.value?.state === ImportBatchStatus.FAILED
       ? 'danger'
       : 'info',
 );
@@ -254,7 +255,7 @@ function confirmKey(id: string) {
   return key;
 }
 async function confirm() {
-  if (!batch.value || batch.value.state !== 'READY' || submitting.value) return;
+  if (!batch.value || batch.value.state !== ImportBatchStatus.READY || submitting.value) return;
   submitting.value = true;
   error.value = '';
   try {
@@ -376,21 +377,21 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <ElAlert
-            v-if="batch.state === 'READY'"
+            v-if="batch.state === ImportBatchStatus.READY"
             type="info"
             :closable="false"
             show-icon
             :title="`将新增${batch.totalRows}条${objectLabel}，其中${batch.autoNumberRows}条自动生成编号。当前尚未写入。`"
           />
           <ElAlert
-            v-if="batch.state === 'INVALID'"
+            v-if="batch.state === ImportBatchStatus.INVALID"
             type="error"
             :closable="false"
             show-icon
             :title="tr('ui.equipment.text1452')"
           />
           <ElAlert
-            v-if="batch.state === 'SUCCEEDED'"
+            v-if="batch.state === ImportBatchStatus.SUCCEEDED"
             type="success"
             :closable="false"
             show-icon
@@ -398,20 +399,20 @@ onBeforeUnmount(() => {
           />
           <p v-if="processing" role="status">
             {{
-              batch.state === 'IMPORTING'
+              batch.state === ImportBatchStatus.IMPORTING
                 ? tr('ui.equipment.text1453')
                 : tr('ui.equipment.text1454')
             }}{{ tr('ui.equipment.text1455') }}
           </p>
         </section>
         <section
-          v-if="previewAvailable || (batch.state === 'SUCCEEDED' && canViewResults)"
+          v-if="previewAvailable || (batch.state === ImportBatchStatus.SUCCEEDED && canViewResults)"
           class="import-panel import-preview"
         >
           <div class="import-preview-toolbar">
             <div>
               <ElButton
-                v-if="batch.state === 'SUCCEEDED' && canViewResults"
+                v-if="batch.state === ImportBatchStatus.SUCCEEDED && canViewResults"
                 :type="showResults ? 'primary' : 'default'"
                 @click="showResults = !showResults"
                 >{{ showResults ? tr('ui.equipment.text1456') : tr('ui.equipment.text1457') }}</ElButton
@@ -504,15 +505,15 @@ onBeforeUnmount(() => {
       :is="presentation === 'dialog' ? 'footer' : AppFormFooter"
       :class="{ 'import-dialog-footer': presentation === 'dialog' }"
       ><ElButton :disabled="uploading || submitting" @click="emit('back')">{{
-        batch?.state === 'SUCCEEDED' ? (presentation === 'dialog' ? tr('ui.equipment.text0076') : tr('ui.equipment.text1466')) : tr('ui.equipment.text0157')
+        batch?.state === ImportBatchStatus.SUCCEEDED ? (presentation === 'dialog' ? tr('ui.equipment.text0076') : tr('ui.equipment.text1466')) : tr('ui.equipment.text0157')
       }}</ElButton
       ><ElButton
-        v-if="batch?.state === 'READY'"
+        v-if="batch?.state === ImportBatchStatus.READY"
         type="primary"
         :loading="submitting"
         @click="confirm"
         >{{ tr('ui.equipment.text1433') }}</ElButton
-      ><ElButton v-else-if="batch?.state === 'INVALID'" disabled>{{ tr('ui.equipment.text1433') }}</ElButton></component
+      ><ElButton v-else-if="batch?.state === ImportBatchStatus.INVALID" disabled>{{ tr('ui.equipment.text1433') }}</ElButton></component
     >
   </section>
 </template>

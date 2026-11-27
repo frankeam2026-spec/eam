@@ -7,10 +7,14 @@ import com.windasoft.eam.dto.equipment.EquipmentNavigationNode;
 import com.windasoft.eam.dto.equipment.EquipmentOptions;
 import com.windasoft.eam.dto.equipment.EquipmentPage;
 import com.windasoft.eam.dto.equipment.EquipmentQueryParameters;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory.Range;
 import com.windasoft.eam.dto.equipment.EquipmentView;
 import com.windasoft.eam.service.equipment.EquipmentQueryService;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Map;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -81,7 +85,18 @@ public class EquipmentQueryController {
   }
 
   @GetMapping("/{id}/history")
-  public EquipmentHistoryView history(@PathVariable Long id) {
-    return service.history(id);
+  public EquipmentHistoryView history(@PathVariable Long id,
+      @RequestParam(defaultValue = "true") boolean includeRepairs) {
+    return includeRepairs ? service.history(id) : service.historyWithoutRepairs(id);
+  }
+
+  @GetMapping("/{id}/repair-history")
+  public EquipmentRepairHistory repairHistory(@PathVariable long id,
+      @RequestParam(defaultValue = "RECENT") Range range,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
+      @RequestParam(defaultValue = "1") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    return service.repairHistory(id, range, start, end, page, size);
   }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MaintenanceTaskStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import DepartmentText from './common/DepartmentText.vue';
 import { tr } from '../i18n';
@@ -192,19 +193,19 @@ watch(
     if (
       route.query.taskAction === '验收' &&
       task.value?.canAccept &&
-      task.value.status === '待验收'
+      task.value.status === MaintenanceTaskStatus.PENDING_ACCEPTANCE
     )
       openAction('accept');
     if (
       ['处理', '执行'].includes(String(route.query.taskAction)) &&
       task.value?.canExecute &&
-      task.value.status === '执行中'
+      task.value.status === MaintenanceTaskStatus.IN_PROGRESS
     )
       startProcess();
     if (
       route.query.taskAction === '执行' &&
       task.value?.canExecute &&
-      task.value.status === '待执行'
+      task.value.status === MaintenanceTaskStatus.PENDING
     )
       openAction('start');
   },
@@ -230,7 +231,7 @@ function startProcess() {
     busy.value ||
     processing.value ||
     !task.value.canExecute ||
-    task.value.status !== '执行中'
+    task.value.status !== MaintenanceTaskStatus.IN_PROGRESS
   )
     return;
   const saved = JSON.parse(JSON.stringify(task.value.result)) as MaintenanceTask['result'];
@@ -350,33 +351,33 @@ const dialogTitle = computed(
         </ElButton>
         <template v-if="!processing">
           <ElButton
-            v-if="task.canExecute && task.status === '待执行'"
+            v-if="task.canExecute && task.status === MaintenanceTaskStatus.PENDING"
             type="primary"
             :loading="busy"
             @click="task.scanStart ? openAction('start') : action('start')"
             >{{ tr('ui.equipment.text0870') }}</ElButton
           ><ElButton
-            v-if="task.canExecute && task.status === '执行中'"
+            v-if="task.canExecute && task.status === MaintenanceTaskStatus.IN_PROGRESS"
             type="primary"
             @click="startProcess"
             >{{ tr('ui.equipment.text0766') }}</ElButton
           ><ElButton
-            v-if="task.canAccept && task.status === '待验收'"
+            v-if="task.canAccept && task.status === MaintenanceTaskStatus.PENDING_ACCEPTANCE"
             type="primary"
             @click="openAction('accept')"
             >{{ tr('ui.equipment.text0763') }}</ElButton
           ><ElButton
-            v-if="task.canExecute && task.status === '执行中'"
+            v-if="task.canExecute && task.status === MaintenanceTaskStatus.IN_PROGRESS"
             @click="openAction('suspend')"
             >{{ tr('ui.equipment.text0421') }}</ElButton
-          ><ElButton v-if="task.canExecute && task.status === '挂起'" @click="action('resume')"
+          ><ElButton v-if="task.canExecute && task.status === MaintenanceTaskStatus.SUSPENDED" @click="action('resume')"
             >{{ tr('ui.equipment.text0422') }}</ElButton
           ><ElButton
-            v-if="canManage && ['待执行', '执行中', '挂起'].includes(task.status)"
+            v-if="canManage && [MaintenanceTaskStatus.PENDING, MaintenanceTaskStatus.IN_PROGRESS, MaintenanceTaskStatus.SUSPENDED].some((status) => status === task?.status)"
             @click="openAction('transfer')"
             >{{ tr('ui.equipment.text0423') }}</ElButton
           ><ElButton
-            v-if="canVoid && !['已完成', '已作废', '过期作废'].includes(task.status)"
+            v-if="canVoid && ![MaintenanceTaskStatus.COMPLETED, MaintenanceTaskStatus.CANCELLED, MaintenanceTaskStatus.EXPIRED_CANCELLED].some((status) => status === task?.status)"
             @click="openAction('void')"
             >{{ tr('ui.equipment.text0215') }}</ElButton
           >
@@ -564,7 +565,7 @@ const dialogTitle = computed(
           v-if="task"
           :task-id="String(task.id)"
           kind="保养"
-          :can-work="!!task.canExecute && ['执行中', '挂起'].includes(task.status)"
+          :can-work="!!task.canExecute && [MaintenanceTaskStatus.IN_PROGRESS, MaintenanceTaskStatus.SUSPENDED].some((status) => status === task?.status)"
         />
         <TaskAnomalies kind="保养" :task-id="String(route.params.id)" :can-record="processing" />
         <BusinessFields

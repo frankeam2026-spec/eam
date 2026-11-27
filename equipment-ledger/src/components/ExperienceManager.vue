@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AnomalyStatus, RepairPlanStatus } from '../statusCodes';
 import { normalizePageSize } from '../utils/pagination';
 import { currentLocale } from '../i18n';import { tr, enumLabel } from '../i18n';
 
@@ -7,11 +8,22 @@ import AppAttachmentList from './common/AppAttachmentList.vue';
 import AppListToolbar from './common/AppListToolbar.vue';
 import { ElButton, ElCheckbox } from 'element-plus';
 
-import { computed, ref, watch, onMounted } from 'vue';
+import { computed, nextTick, ref, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ElInput, ElSelect, ElOption, ElDatePicker, ElMessage, ElMessageBox } from 'element-plus';
+import {
+  ElInput,
+  ElSelect,
+  ElOption,
+  ElDatePicker,
+  ElForm,
+  ElMessage,
+  ElMessageBox,
+  type FormInstance,
+  type FormRules,
+} from 'element-plus';
 import AppBusinessTable from './common/AppBusinessTable.vue';
 import AppBackButton from './common/AppBackButton.vue';
+import AppFormField from './common/AppFormField.vue';
 import AppFormFooter from './common/AppFormFooter.vue';
 import AppDialog from './common/AppDialog.vue';
 import AppIcon from './common/AppIcon.vue';
@@ -89,6 +101,20 @@ async function uploadEvidence(file: File): Promise<RepairAttachment> {
 }
 const ownerChoices = () => request<{ data: DispatchUser[] }>('/repair-plans/owner-choices');
 const editing = computed(() => route.params.id === 'new' || route.query.edit === '1');
+const creatingAnomaly = computed(() => resource.value === 'anomalies' && route.params.id === 'new');
+const anomalyForm = ref<FormInstance>();
+const anomalyRules = computed<FormRules>(() => ({
+  equipmentId: [{ required: true, message: tr('ui.equipment.text0321'), trigger: 'change' }],
+  description: [
+    {
+      required: true,
+      whitespace: true,
+      message: tr('server.repair.message0016'),
+      trigger: ['blur', 'change'],
+    },
+  ],
+}));
+const severityOptions = ['一般', '紧急', '重大'];
 const repairOpen = ref(false),
   filtersOpen = ref(false),
   columnOpen = ref(false),
@@ -328,6 +354,7 @@ function chooseEquipment(e: EquipmentRecord) {
   form.value.equipmentId = e.id;
   form.value.equipmentCode = e.code;
   form.value.equipmentName = e.name;
+  anomalyForm.value?.clearValidate('equipmentId');
 }
 function chooseUser(ids: string[]) {
   if (ids.length !== 1) {
@@ -338,7 +365,18 @@ function chooseUser(ids: string[]) {
   userOpen.value = false;
 }
 async function save() {
-  if (!form.value.equipmentId || !form.value.description?.trim()) {
+  if (busy.value) return;
+  if (creatingAnomaly.value) {
+    const valid = await anomalyForm.value?.validate().catch(() => false);
+    if (!valid) {
+      await nextTick();
+      anomalyForm.value?.$el
+        .querySelector('.is-error input, .is-error textarea')
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    if (busy.value) return;
+  } else if (!form.value.equipmentId || !form.value.description?.trim()) {
     ElMessage.warning(tr('ui.equipment.text0193'));
     return;
   }
@@ -349,7 +387,10 @@ async function save() {
       { method: detail.value ? 'PUT' : 'POST', body: JSON.stringify(form.value) },
     );
     markSaved();
-    await router.replace('/' + resource.value + '/' + r.data.id);
+    const destination = '/' + resource.value + '/' + r.data.id;
+    // 写入已完成，先解除离开保护的忙碌限制，再打开保存后的详情。
+    busy.value = false;
+    await router.replace(destination);
     ElMessage.success(tr('ui.equipment.text0194'));
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : tr('ui.equipment.text0195'));
@@ -435,11 +476,11 @@ function openCustody(r: Row) {
   reason.value = r.remark || '';
 }
 function statusClass(status: string) {
-  return status === '已消除'
+  return status === AnomalyStatus.RESOLVED
     ? 'success'
-    : status === '待处理'
+    : status === AnomalyStatus.PENDING
       ? 'warning'
-      : status === '已作废' || status === '已取消'
+      : status === AnomalyStatus.VOIDED || status === AnomalyStatus.LEGACY_CANCELLED
         ? 'neutral'
         : 'progress';
 }
@@ -455,7 +496,10 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
 <template>
   <section
     class="content experience-page"
-    :class="{ 'anomaly-list-page': resource === 'anomalies' && !route.params.id }"
+    :class="{
+      'anomaly-list-page': resource === 'anomalies' && !route.params.id,
+      'anomaly-create-page': creatingAnomaly,
+    }"
   >
     <template v-if="!route.params.id"
       ><AppListToolbar class="experience-toolbar">
@@ -581,7 +625,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
               v-if="
                 resource === 'repair-plans' &&
                 auth.can(menu, '编辑') &&
-                ['草稿', '待生成'].includes(row.status)
+                [RepairPlanStatus.DRAFT, RepairPlanStatus.PENDING_GENERATION].some((status) => status === row.status)
               "
               class="text-action"
               @click="router.push('/' + resource + '/' + row.id + '?edit=1')"
@@ -608,7 +652,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                 : detail?.code
             }}
           </h1>
-          <p>
+          <p v-if="!creatingAnomaly">
             {{ detail?.equipmentCode || form.equipmentCode }} ·
             {{ detail?.equipmentName || form.equipmentName }}
           </p>
@@ -619,7 +663,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
         <div class="heading-actions" v-if="detail && !editing">
           <template
             v-if="
-              resource === 'anomalies' && ['待处理', '已安排', '处理中'].includes(detail.status)
+              resource === 'anomalies' && [AnomalyStatus.PENDING, AnomalyStatus.SCHEDULED, AnomalyStatus.PROCESSING].some((status) => status === detail?.status)
             "
             ><ElButton
               v-if="canAction('消除') && !detail.repair_id && !detail.plan_id"
@@ -654,9 +698,9 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
               {{ tr('ui.equipment.text0215') }}
             </ElButton></template
           ><template
-            v-if="resource === 'repair-plans' && ['草稿', '待生成'].includes(detail.status)"
+            v-if="resource === 'repair-plans' && [RepairPlanStatus.DRAFT, RepairPlanStatus.PENDING_GENERATION].some((status) => status === detail?.status)"
             ><ElButton
-              v-if="canAction('启用') && detail.status === '草稿'"
+              v-if="canAction('启用') && detail.status === RepairPlanStatus.DRAFT"
               class=""
               @click="action('enable')"
               type="primary"
@@ -671,9 +715,64 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
         </div>
       </header>
       <p v-if="error" class="experience-error" role="alert">{{ error }}</p>
-      <div v-else class="experience-detail-layout">
+      <div
+        v-else
+        class="experience-detail-layout"
+        :class="{ 'anomaly-create-layout': creatingAnomaly }"
+      >
         <main>
-          <form v-if="editing" class="experience-form" @submit.prevent="save">
+          <ElForm
+            v-if="creatingAnomaly"
+            ref="anomalyForm"
+            class="anomaly-create-form"
+            :model="form"
+            :rules="anomalyRules"
+            label-position="left"
+            label-width="96px"
+            scroll-to-error
+            @submit.prevent="save"
+          >
+            <div class="anomaly-create-fields">
+              <AppFormField :label="tr('ui.equipment.text0772')" prop="equipmentId">
+                <DialogChoiceInput
+                  :model-value="
+                    form.equipmentCode ? form.equipmentCode + ' · ' + form.equipmentName : ''
+                  "
+                  :placeholder="tr('ui.equipment.text0220')"
+                  :title="tr('ui.equipment.text0220')"
+                  @open="equipmentOpen = true"
+                />
+              </AppFormField>
+              <AppFormField :label="tr('ui.equipment.text0221')" prop="severity">
+                <ElSelect
+                  v-model="form.severity"
+                  :placeholder="tr('ui.equipment.text1062')"
+                  clearable
+                >
+                  <ElOption
+                    v-for="option in severityOptions"
+                    :key="option"
+                    :value="option"
+                    :label="enumLabel('systemOption', option)"
+                  />
+                </ElSelect>
+              </AppFormField>
+              <AppFormField class="full" :label="tr('ui.equipment.text0177')" prop="description">
+                <ElInput
+                  v-model="form.description"
+                  :placeholder="tr('ui.equipment.text0770')"
+                  type="textarea"
+                  :rows="4"
+                  maxlength="4000"
+                  show-word-limit
+                />
+              </AppFormField>
+              <AppFormField class="full anomaly-create-attachments" :label="tr('ui.equipment.text0222')">
+                <MaintenanceAttachments v-model="form.attachments" :upload-file="uploadEvidence" />
+              </AppFormField>
+            </div>
+          </ElForm>
+          <form v-else-if="editing" class="experience-form" @submit.prevent="save">
             <h3>{{ tr('ui.equipment.text0077') }}</h3>
             <label
               ><span>{{ tr('ui.equipment.text0219') }}</span
@@ -688,7 +787,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
               ><span>{{ tr('ui.equipment.text0221') }}</span
               ><ElSelect v-model="form.severity" clearable
                 ><ElOption
-                  v-for="s in ['一般', '紧急', '重大']"
+                  v-for="s in severityOptions"
                   :key="s"
                   :value="s"
                   :label="enumLabel('systemOption', s)" /></ElSelect></label
@@ -728,7 +827,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                 ><span>{{ tr('ui.equipment.text0229') }}</span
                 ><ElSelect v-model="form.severity"
                   ><ElOption
-                    v-for="s in ['一般', '紧急', '重大']"
+                    v-for="s in severityOptions"
                     :key="s"
                     :value="s"
                     :label="enumLabel('systemOption', s)" /></ElSelect
@@ -800,7 +899,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
       </div>
       <AppFormFooter v-if="editing"
         ><ElButton class="" :disabled="busy" @click="back">{{ tr('ui.equipment.text0157') }}</ElButton
-        ><ElButton class="" :disabled="busy" @click="save" type="primary"
+        ><ElButton :loading="busy" :disabled="busy" @click="save" type="primary"
           >{{ tr('ui.equipment.text0159') }}</ElButton
         ></AppFormFooter
       >
@@ -950,6 +1049,44 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
 }
 .experience-detail-layout > main {
   min-width: 0;
+}
+.anomaly-create-page .experience-heading {
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.experience-detail-layout.anomaly-create-layout {
+  display: block;
+  container-type: inline-size;
+  padding: 16px 20px;
+  background: var(--surface);
+}
+.anomaly-create-form {
+  max-width: 1000px;
+}
+.anomaly-create-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+.anomaly-create-fields :deep(.app-form-field) {
+  min-width: 0;
+  margin-bottom: 0;
+}
+.anomaly-create-fields :deep(.el-form-item__error) {
+  position: static;
+  width: 100%;
+  line-height: 1.4;
+}
+.anomaly-create-attachments {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+@container (max-width: 720px) {
+  .anomaly-create-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .experience-form,
 .experience-summary,

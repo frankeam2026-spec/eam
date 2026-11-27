@@ -1,3 +1,5 @@
+import { AnomalyStatus, InspectionTaskStatus, RepairOrderStatus } from '../statusCodes';
+
 /** Task lifecycle colors are semantic and remain unchanged by the user's theme. */
 export const TASK_STATUS_PALETTE = {
   waiting: { color: '#a67c00', background: '#fff8d6' },
@@ -10,12 +12,16 @@ export const TASK_STATUS_PALETTE = {
 export type TaskStatusTone = keyof typeof TASK_STATUS_PALETTE;
 
 const statusGroups: Record<TaskStatusTone, readonly string[]> = {
-  waiting: ['待派工', '待接单', '待执行', '待处理', '已安排'],
-  active: ['处理中', '执行中'],
-  review: ['审批中', '待验收', '待审核'],
-  complete: ['已完成', '已审核', '已消除'],
-  danger: ['故障', '审核不通过', '已过期', '已超期'],
-  neutral: ['未开始', '挂起', '已挂起', '已取消', '已撤销', '已作废', '过期作废', '已免检'],
+  waiting: [RepairOrderStatus.PENDING_DISPATCH, RepairOrderStatus.PENDING_CLAIM, InspectionTaskStatus.PENDING, AnomalyStatus.PENDING, '已安排'],
+  active: [RepairOrderStatus.PROCESSING, InspectionTaskStatus.IN_PROGRESS],
+  review: [RepairOrderStatus.PENDING_APPROVAL, RepairOrderStatus.PENDING_ACCEPTANCE, InspectionTaskStatus.PENDING_REVIEW],
+  complete: [RepairOrderStatus.COMPLETED, InspectionTaskStatus.REVIEWED, AnomalyStatus.RESOLVED],
+  danger: ['故障', InspectionTaskStatus.REVIEW_REJECTED, InspectionTaskStatus.EXPIRED, '已超期'],
+  neutral: [
+    InspectionTaskStatus.NOT_STARTED, InspectionTaskStatus.SUSPENDED, '已挂起',
+    AnomalyStatus.LEGACY_CANCELLED, RepairOrderStatus.CANCELLED, InspectionTaskStatus.CANCELLED,
+    InspectionTaskStatus.EXPIRED_CANCELLED, InspectionTaskStatus.EXEMPT,
+  ],
 };
 const statusTones = new Map<string, TaskStatusTone>(
   Object.entries(statusGroups).flatMap(([tone, statuses]) =>

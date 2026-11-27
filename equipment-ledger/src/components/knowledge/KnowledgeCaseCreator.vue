@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RepairOrderStatus } from '../../statusCodes';
 import { ref } from 'vue';
 import { ElButton, ElInput, ElAlert } from 'element-plus';
 import AppDialog from '../common/AppDialog.vue';
@@ -25,7 +26,7 @@ async function cancel() {
   if (await guard.permitLeave()) open.value = false;
 }
 async function rows(q: string, page: number, size: number) {
-  const result = await listRepairs({ q, page, size, status: '已完成' });
+  const result = await listRepairs({ q, page, size, status: RepairOrderStatus.COMPLETED });
   return {
     data: result.data.map((r) => ({
       id: r.id,

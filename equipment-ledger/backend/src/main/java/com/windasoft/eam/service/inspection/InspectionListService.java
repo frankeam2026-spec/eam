@@ -1,5 +1,7 @@
 package com.windasoft.eam.service.inspection;
 
+import com.windasoft.eam.dto.experience.EquipmentTaskSummary;
+
 import static com.windasoft.eam.common.inspection.InspectionSupport.*;
 
 import com.windasoft.eam.domain.system.PermissionAction;
@@ -262,6 +264,17 @@ public class InspectionListService {
         Comparator.<Map<String, Object>, String>comparing(
                 row -> Objects.toString(row.get("dueAt"), ""), Comparator.reverseOrder())
             .thenComparing(row -> number(row.get("id")), Comparator.reverseOrder()));
+    return result;
+  }
+
+  /** 设备档案只需查看权限；完整任务的执行、审核等动作校验由办理界面负责。 */
+  @Transactional(readOnly = true)
+  public List<EquipmentTaskSummary> equipmentTaskSummaries(long equipmentId) {
+    var result = new ArrayList<EquipmentTaskSummary>();
+    for (String kind : List.of("daily", "periodic")) {
+      result.addAll(repository.equipmentTaskSummaries(
+          auth.tenantId(), auth.userId(), equipmentId, kind, scope(kind, PermissionAction.VIEW)));
+    }
     return result;
   }
 }

@@ -4,6 +4,7 @@ import static com.windasoft.eam.repository.system.NotificationRepository.yes;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.windasoft.eam.common.MessageContext;
 import com.windasoft.eam.common.notification.ReminderTiming;
 import com.windasoft.eam.entity.system.NotifyPolicy;
 import com.windasoft.eam.entity.system.NotifyRule;
@@ -111,9 +112,9 @@ public class ReminderService {
 
   public static String sceneName(String scene) {
     return switch (scene) {
-      case "WAIT_DISPATCH" -> "报修后未派工";
+      case "WAIT_DISPATCH" -> MessageContext.text("notify.scene.WAIT_DISPATCH");
       case "REPORT_UNCLAIMED" -> "报修后无人接单";
-      case "WAIT_CLAIM" -> "派工后未接单";
+      case "WAIT_CLAIM" -> MessageContext.text("notify.scene.WAIT_CLAIM");
       case "PROCESS" -> "接单后未处理完成";
       case "WAIT_REVIEW" -> "提交后未审核或验收";
       case "BEFORE_DUE" -> "任务即将过期";

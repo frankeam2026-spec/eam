@@ -20,6 +20,10 @@ public class RepairViewAssembler {
   private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
 
   public RepairOrderView view(RepairOrder r) {
+    return view(r, null);
+  }
+
+  public RepairOrderView view(RepairOrder r, Boolean canClaim) {
     return new RepairOrderView(
         String.valueOf(r.getId()),
         safe(r.getEquipmentCategoryId()),
@@ -52,7 +56,8 @@ public class RepairViewAssembler {
         json(r.getCollaboratorsJson()),
         json(r.getProcessAttachmentsJson()),
         safe(r.getOutsourceVendor()),
-        r.getRowVersion() == null ? 0 : r.getRowVersion());
+        r.getRowVersion() == null ? 0 : r.getRowVersion(),
+        canClaim);
   }
 
   public JsonNode json(String value) {

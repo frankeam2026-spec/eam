@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { InspectionTaskStatus } from '../statusCodes';
 import DepartmentText from './common/DepartmentText.vue';
 import InspectionTaskSummary from './inspection/InspectionTaskSummary.vue';
 import InspectionTaskMetrics from './inspection/InspectionTaskMetrics.vue';
@@ -62,7 +63,7 @@ function rememberPeople(rows: SelectorRow[]) {
 }
 const amending = ref(false);
 const correcting = computed(() => amending.value && !!task.value?.canAmendResult);
-const editing = computed(() => correcting.value || (!!task.value?.canExecute && task.value.status === '执行中'));
+const editing = computed(() => correcting.value || (!!task.value?.canExecute && task.value.status === InspectionTaskStatus.IN_PROGRESS));
 const label = computed(() => (task.value?.kind === 'daily' ? '日常点检' : '周期巡检'));
 const active = computed(() => task.value?.equipment.find((e) => e.id === activeEquipment.value));
 const equipmentItems = computed(
@@ -230,7 +231,7 @@ function applyTaskShortcut() {
     current.id === String(route.params.id) &&
     route.query.taskAction === '审核' &&
     current.canReview &&
-    current.status === '待审核'
+    current.status === InspectionTaskStatus.PENDING_REVIEW
   )
     reviewOpen.value = true;
 }
@@ -306,10 +307,10 @@ type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
       />
       <div v-if="task" class="inspection-task-header-actions">
         <ElButton
-          v-if="task.canExecute && task.status === '执行中'"
+          v-if="task.canExecute && task.status === InspectionTaskStatus.IN_PROGRESS"
           @click="openDialog('suspend')"
           >{{ tr('ui.equipment.text0421') }}</ElButton
-        ><ElButton v-if="task.canExecute && task.status === '挂起'" @click="action('resume')">{{
+        ><ElButton v-if="task.canExecute && task.status === InspectionTaskStatus.SUSPENDED" @click="action('resume')">{{
           tr('ui.equipment.text0422')
         }}</ElButton
         ><ElButton
@@ -531,7 +532,7 @@ type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
           :loading="busy"
           @click="action('start')"
           >{{
-            task.status === '审核不通过' ? tr('ui.equipment.text0459') : tr('ui.equipment.text0460')
+            task.status === InspectionTaskStatus.REVIEW_REJECTED ? tr('ui.equipment.text0459') : tr('ui.equipment.text0460')
           }}</ElButton
         ><ElButton v-if="task.canAmendResult && !amending" type="primary" @click="amending = true">{{
           tr('ui.equipment.text0459')

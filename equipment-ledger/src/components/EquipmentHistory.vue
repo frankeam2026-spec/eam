@@ -1,19 +1,17 @@
 <script setup lang="ts">import { tr, enumLabel } from '../i18n';
 
-import BusinessFields from './business/BusinessFields.vue';
 import 'element-plus/es/components/tabs/style/css';
 import { ElTabs, ElTabPane, ElTableColumn, ElTag } from 'element-plus';
-import AppAttachmentList from './common/AppAttachmentList.vue';
 import MaintenanceStatus from './common/MaintenanceStatus.vue';
 import EquipmentOverview from './common/EquipmentOverview.vue';
 import EquipmentEvents from './common/EquipmentEvents.vue';
+import EquipmentBasicInfo from './equipment/EquipmentBasicInfo.vue';
+import EquipmentRepairRecords from './equipment/EquipmentRepairRecords.vue';
 import { archiveState, statusType, type ArchiveState, type ArchiveTab } from '../equipmentOverview';
 import { useAuthStore } from '../stores/auth';
 import AppBusinessTable from './common/AppBusinessTable.vue';
 import AppIcon from './common/AppIcon.vue';
 import { formatNumber } from '../utils/number';
-import DepartmentText from './common/DepartmentText.vue';
-import { normalizeLocationPath } from '../utils/locationPath';
 import AppBackButton from './common/AppBackButton.vue';
 import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue';
 import { equipmentHistory, type EquipmentHistory } from '../api';
@@ -57,7 +55,7 @@ async function restoreScroll() {
 }
 watch(tab, () => {
   pendingScrollRestore = true;
-  if (tab.value !== '概览' && tab.value !== '动态') void restoreScroll();
+  if (tab.value !== '概览' && tab.value !== '动态' && tab.value !== '维修') void restoreScroll();
 });
 function rememberScroll(event: Event) {
   if (record.value && !pendingScrollRestore)
@@ -81,38 +79,6 @@ async function navigate(value: ArchiveTab, section?: string) {
   }
 }
 
-const labels: Record<string, string> = {
-  code: '设备编号',
-  name: '设备名称',
-  assetNo: '资产编号',
-  tagCode: '电子标签码',
-  serial: '出厂编号',
-  category: '设备分类',
-  model: '规格型号',
-  brand: '品牌',
-  unit: '单位',
-  company: '所属公司',
-  department: '所属部门',
-  owner: '负责人',
-  functionLocation: '位置',
-  state: '设备状态',
-  useState: '使用状态',
-  source: '设备来源',
-  supplier: '供应商',
-  amount: '采购金额',
-  purchaseDate: '购置日期',
-  acquiredAt: '入账日期',
-  inServiceDate: '启用日期',
-  warranty: '保修期至',
-  retirementDate: '预计报废日期',
-  level: '设备等级',
-  specialEquipment: '特种设备',
-  metrologyEquipment: '计量设备',
-  depreciationEnabled: '开启折旧',
-  technicalParams: '技术参数',
-  remark: '备注',
-  imageName: '设备图片',
-};
 watch(
   () => props.id,
   async (id) => {
@@ -130,7 +96,7 @@ watch(
       if (seq !== revision) return;
       record.value = result;
       await nextTick();
-      if (tab.value !== '概览' && tab.value !== '动态') await restoreScroll();
+      if (tab.value !== '概览' && tab.value !== '动态' && tab.value !== '维修') await restoreScroll();
     } catch (e) {
       if (seq === revision) error.value = e instanceof Error ? e.message : tr('ui.equipment.text0160');
     }
@@ -139,13 +105,7 @@ watch(
 );
 function records() {
   if (!record.value) return [];
-  return tab.value === '维修'
-    ? record.value.repairs
-    : tab.value === '保养'
-      ? record.value.maintenance
-      : tab.value === '巡检'
-        ? record.value.inspections
-        : record.value.spareChanges;
+  return tab.value === '保养' ? record.value.maintenance : record.value.inspections;
 }
 function time(value: string) {
   return value ? value.replace('T', ' ').slice(0, 19) : '';
@@ -197,154 +157,13 @@ function time(value: string) {
           @ready="restoreScroll"
           full
         />
-        <template v-else-if="tab === '基本信息'"
-          ><section class="history-equipment-identity">
-            <div>
-              <h3>{{ record.data.name }}</h3>
-              <p>{{ record.data.code }}</p>
-            </div>
-            <figure class="history-qrcode">
-              <img
-                :src="`/api/v1/equipment/${record.data.id}/qrcode`"
-                :alt="`设备二维码：${record.data.code}`"
-              />
-            </figure>
-          </section>
-          <dl class="history-info">
-            <div
-              v-for="(label, key) in labels"
-              :key="key"
-              :class="{ wide: key === 'remark' || key === 'technicalParams' }"
-            >
-              <dt>{{ label }}</dt>
-              <dd
-                v-if="
-                  key === 'imageName' && (record.data.images?.length || record.data.imageFileId)
-                "
-              >
-                <AppAttachmentList
-                  :files="
-                    (record.data.images?.length
-                      ? record.data.images
-                      : [{ id: record.data.imageFileId!, name: '' }]
-                    ).map((image) => ({
-                      ...image,
-                      isImage: true,
-                      url: `/api/v1/equipment/files/${image.id}/preview`,
-                    }))
-                  "
-                />
-              </dd>
-              <dd v-else-if="key === 'department'"><DepartmentText :value="record.data.departmentPath || record.data.department" :lookup="false" /></dd>
-              <dd v-else>
-                {{
-                  key === 'amount'
-                    ? formatNumber(record.data.amount)
-                    : key === 'functionLocation'
-                        ? normalizeLocationPath(record.data.functionLocation)
-                        : (record.data as any)[key] || ''
-                }}
-              </dd>
-            </div>
-          </dl>
-          <section
-            v-for="(label, key) in {
-              documents: '设备相关文件',
-              children: '子设备',
-              relatedSpares: '设备BOM',
-            }"
-            class="history-related"
-            :data-equipment-section="key"
-          >
-            <h3>{{ label }}</h3>
-            <AppBusinessTable
-              :pagination="false"
-              :fill="false"
-              :framed="false"
-              v-if="key === 'documents' &amp;&amp; (record.data as any)[key]?.length"
-              :rows="record.data.documents || []"
-              class="business-table"
-              ><ElTableColumn :min-width="150"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0136') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">{{
-                  item.code || ''
-                }}</template></ElTableColumn
-              ><ElTableColumn :min-width="210"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0138') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">{{
-                  item.name
-                }}</template></ElTableColumn
-              ><ElTableColumn :min-width="150"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0141') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">{{
-                  item.type || ''
-                }}</template></ElTableColumn
-              ><ElTableColumn :min-width="150"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0143') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">{{
-                  item.security || tr('ui.equipment.text0163')
-                }}</template></ElTableColumn
-              ><ElTableColumn :min-width="150"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0144') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">{{
-                  formatNumber(item.quantity || 1)
-                }}</template></ElTableColumn
-              ><ElTableColumn fixed="right" :width="170" :min-width="156" :resizable="false"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0145') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">
-                  <a
-                    v-if="item.id"
-                    :href="`/api/v1/equipment/files/${item.id}`"
-                    target="_blank"
-                    rel="noopener"
-                    >{{ tr('ui.equipment.text0139') }}</a
-                  ><span v-else>{{ tr('ui.equipment.text0140') }}</span>
-                </template></ElTableColumn
-              ></AppBusinessTable
-            ><AppBusinessTable
-              v-else-if="(record.data as any)[key]?.length"
-              :rows="(record.data as any)[key] as Record<string, unknown>[]"
-              :columns="
-                key === 'children'
-                  ? [
-                      { prop: 'code', label: '设备编号', minWidth: 160 },
-                      { prop: 'name', label: '设备名称', minWidth: 180 },
-                      { prop: 'model', label: '规格型号', minWidth: 150 },
-                      { prop: 'brand', label: '品牌', minWidth: 120 },
-                    ]
-                  : [
-                      { prop: 'code', label: '料号', minWidth: 160 },
-                      { prop: 'name', label: '物料名称', minWidth: 180 },
-                      { prop: 'specification', label: '规格型号', minWidth: 150 },
-                      { prop: 'unit', label: '单位', minWidth: 90 },
-                      { prop: 'quantity', label: '数量', minWidth: 100 },
-                    ]
-              "
-              :fill="false"
-              :pagination="false"
-              :framed="false"
-            >
-              <template #name="{ row }"
-                >{{ row.name }}<small v-if="row.legacy">{{ tr('ui.equipment.text0164') }}</small></template
-              >
-            </AppBusinessTable>
-            <p v-else>
-              {{
-                key === 'relatedSpares'
-                  ? tr('ui.equipment.text0156')
-                  : key === 'children'
-                    ? tr('ui.equipment.text0152')
-                    : tr('ui.equipment.text0165')
-              }}
-            </p>
-          </section>
-          <BusinessFields
-            :model-value="record.data"
-            object="equipment"
-            :category-id="record.data.categoryId"
-            readonly
-          />
-        </template>
+        <EquipmentBasicInfo v-else-if="tab === '基本信息'" :equipment="record.data" />
+        <EquipmentRepairRecords
+          v-else-if="tab === '维修'"
+          :equipment-id="id"
+          v-model:state="view.repair"
+          @ready="restoreScroll"
+        />
         <div v-else-if="tab === '备件'" class="history-table">
           <h3>{{ tr('ui.equipment.text0166') }}</h3>
           <AppBusinessTable
@@ -499,12 +318,12 @@ function time(value: string) {
   color: var(--text);
 }
 .equipment-history > .equipment-history-heading {
-  min-height: 60px;
+  min-height: 50px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 16px;
+  //padding: 0 16px;
   border-bottom: 1px solid #e5e9ef;
 }
 .equipment-history-heading {
@@ -553,81 +372,12 @@ function time(value: string) {
   min-height: 0;
   min-width: 0;
 }
-.history-info {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px 28px;
-  margin: 0;
-}
-.history-info div {
-  display: flex;
-  gap: 16px;
-  min-width: 0;
-}
-.history-info dt {
-  width: 90px;
-  flex-shrink: 0;
-  color: #718096;
-  text-align: right;
-}
-.history-info dd {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.history-info .wide {
-  grid-column: 1/-1;
-}
-.history-related {
-  margin-top: 26px;
-  border-top: 1px solid #edf0f4;
-  padding-top: 12px;
-}
-.history-related h3 {
-  font-size: 13px;
-}
-.history-related p {
-  color: #94a3b8;
-}
-.history-table table,
-.history-related table {
+.history-table table {
   width: 100%;
   border-collapse: collapse;
 }
 .history-error {
   color: #dc3545;
-}
-.history-equipment-identity {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  border-bottom: 1px solid #e2e7ee;
-  padding: 0 0 14px;
-  margin-bottom: 16px;
-  color: #263246;
-}
-.history-equipment-identity h3 {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-.history-equipment-identity p {
-  margin: 0;
-  font-size: 13px;
-}
-.history-qrcode {
-  margin: 0;
-  text-align: center;
-  flex: 0 0 auto;
-}
-.history-qrcode img {
-  display: block;
-  width: 96px;
-  height: 96px;
-}
-.history-qrcode figcaption {
-  font-size: 13px;
-  margin-top: 4px;
 }
 .history-table h3 {
   font-size: 13px;

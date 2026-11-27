@@ -27,6 +27,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { useUnsavedChanges } from '../composables/useUnsavedChanges';
 import { confirmAction } from '../services/dialog';
 import * as api from '../api';
+import { listEquipmentChoices } from '../selectors';
 import TemplateThumbnail from './TemplateThumbnail.vue';
 import PrintGridDesigner from './PrintGridDesigner.vue';
 import { defaultLayout, legacyToGrid, type GridLayout } from '../printing/grid';
@@ -275,11 +276,7 @@ async function openPrint(t: api.LabelTemplate | null = editor.value) {
 }
 async function searchEquipment() {
   try {
-    const r = await api.listEquipment({
-      keyword: equipmentKeyword.value,
-      page: equipmentPage.value,
-      size: equipmentSize.value,
-    });
+    const r = await listEquipmentChoices(equipmentKeyword.value, equipmentPage.value, equipmentSize.value);
     equipmentRows.value = r.data;
     equipmentTotal.value = r.page.total;
   } catch (e) {

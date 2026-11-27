@@ -1,5 +1,7 @@
 package com.windasoft.eam.controller.experience;
 
+import com.windasoft.eam.dto.experience.EquipmentExperienceViews.AttentionPage;
+import com.windasoft.eam.dto.experience.EquipmentExperienceViews.Overview;
 import com.windasoft.eam.service.experience.EquipmentExperienceService;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,12 +15,12 @@ public class EquipmentExperienceController {
   }
 
   @GetMapping("/{id}/overview")
-  public Object overview(@PathVariable long id) {
+  public Overview overview(@PathVariable long id) {
     return service.overview(id);
   }
 
   @GetMapping("/{id}/attention")
-  public Object attention(
+  public AttentionPage attention(
       @PathVariable long id,
       @RequestParam(defaultValue = "all") String kind,
       @RequestParam(defaultValue = "1") int page,

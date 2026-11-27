@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { InventoryRequisitionStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { enumLabel } from '../i18n';
 import { tr } from '../i18n';
@@ -60,7 +61,7 @@ const empty = (): Requisition => ({
   taskKind: '',
   taskId: '',
   remark: '',
-  status: '草稿',
+  status: InventoryRequisitionStatus.DRAFT,
   lines: [],
 });
 const form = ref(empty()),
@@ -110,7 +111,7 @@ function selectRequest(id: string, checked: boolean) {
 }
 const readOnly = computed(
   () =>
-    form.value.status !== '草稿' ||
+    form.value.status !== InventoryRequisitionStatus.DRAFT ||
     (!auth.can('inventoryRequisition', form.value.id ? PermissionAction.EDIT : PermissionAction.CREATE) && !form.value.taskId) ||
     (!!form.value.id && form.value.applicantId !== auth.user?.id),
 );
@@ -169,15 +170,27 @@ const warehouseHint = computed(() => {
   if (!warehouses.value.length) return '任务所属公司暂无可申请领料的仓库，请联系仓管';
   return '';
 });
+const reservableStatuses = new Set<string>([
+  InventoryRequisitionStatus.PENDING_RESERVATION,
+  InventoryRequisitionStatus.PARTIALLY_RESERVED,
+  InventoryRequisitionStatus.PARTIALLY_ISSUED,
+]);
+const issuableStatuses = new Set([...reservableStatuses, InventoryRequisitionStatus.RESERVED]);
+const cancellableStatuses = new Set<string>([
+  InventoryRequisitionStatus.DRAFT,
+  InventoryRequisitionStatus.PENDING_RESERVATION,
+  InventoryRequisitionStatus.PARTIALLY_RESERVED,
+  InventoryRequisitionStatus.RESERVED,
+]);
 const canReserve = computed(
   () =>
     auth.can('inventoryOutbound', PermissionAction.RESERVE) &&
-    ['待预留', '部分预留', '部分发料'].includes(form.value.status),
+    reservableStatuses.has(form.value.status),
 );
 const canRelease = computed(
   () =>
     auth.can('inventoryOutbound', PermissionAction.RELEASE_RESERVATION) &&
-    ['待预留', '部分预留', '已预留', '部分发料'].includes(form.value.status) &&
+    issuableStatuses.has(form.value.status) &&
     !!form.value.reservations?.length,
 );
 const guard = useUnsavedChanges(
@@ -188,14 +201,14 @@ const guard = useUnsavedChanges(
 const canCancel = computed(
   () =>
     !!form.value.id &&
-    ['草稿', '待预留', '部分预留', '已预留'].includes(form.value.status) &&
+    cancellableStatuses.has(form.value.status) &&
     form.value.lines.every((line) => Number(line.issuedQuantity || 0) === 0) &&
     (form.value.applicantId === auth.user?.id || auth.can('inventoryOutbound', PermissionAction.CLOSE_REMAINDER)),
 );
 const canIssue = computed(
   () =>
     auth.can('inventoryOutbound', PermissionAction.CONFIRM_ISSUE) &&
-    ['待预留', '部分预留', '已预留', '部分发料'].includes(form.value.status),
+    issuableStatuses.has(form.value.status),
 );
 function openIssue() {
   router.push({
@@ -207,7 +220,7 @@ function openIssue() {
 const canCloseRemaining = computed(
   () =>
     !!form.value.id &&
-    ['待预留', '部分预留', '已预留', '部分发料'].includes(form.value.status) &&
+    issuableStatuses.has(form.value.status) &&
     (form.value.applicantId === auth.user?.id || auth.can('inventoryOutbound', PermissionAction.CLOSE_REMAINDER)),
 );
 async function closeRemaining() {
@@ -259,11 +272,11 @@ function display(row: Requisition, key: string) {
       : v;
 }
 function tone(status: string) {
-  return status === '已完成'
+  return status === InventoryRequisitionStatus.COMPLETED
     ? 'success'
-    : status === '已预留'
+    : status === InventoryRequisitionStatus.RESERVED
       ? 'primary'
-      : status === '已取消'
+      : status === InventoryRequisitionStatus.CANCELLED
         ? 'info'
         : 'warning';
 }
@@ -289,7 +302,7 @@ async function load() {
         result.taskKind = String(route.query.taskKind || '');
         result.taskId = String(route.query.taskId || '');
       }
-      const options = result.status === '草稿' && (!result.id || result.applicantId === auth.user?.id)
+      const options = result.status === InventoryRequisitionStatus.DRAFT && (!result.id || result.applicantId === auth.user?.id)
         ? await requisitionApi.choices(true, result.taskKind, result.taskId)
         : {data:{companies:[],users:[],warehouses:[],materials:[],bins:[],tasks:[]} as RequisitionChoices};
       if (current !== revision) return;
@@ -437,7 +450,7 @@ async function action(type: 'submit' | 'reserve' | 'release' | 'cancel') {
   try {
     form.value = (await requisitionApi.action(form.value, type)).data;
     guard.markSaved();
-    if (type === 'reserve' && form.value.status !== '已预留')
+    if (type === 'reserve' && form.value.status !== InventoryRequisitionStatus.RESERVED)
       ElMessage.warning(
         form.value.reservations?.length
           ? '库存不足，已预留当前可用数量，剩余数量可稍后继续预留'
@@ -665,7 +678,7 @@ type TableColumnRow5 = NonNullable<ReturnType<typeof tableColumnRows5>>[number];
                   @click="
                     router.push({ name: 'inventory-requisition-detail', params: { id: row.id } })
                   "
-                  >{{ row.status === '草稿' ? tr('ui.equipment.text0207') : tr('ui.equipment.text0206') }}</ElButton
+                  >{{ row.status === InventoryRequisitionStatus.DRAFT ? tr('ui.equipment.text0207') : tr('ui.equipment.text0206') }}</ElButton
                 >
               </template></ElTableColumn
             ><template #empty
@@ -961,7 +974,7 @@ type TableColumnRow5 = NonNullable<ReturnType<typeof tableColumnRows5>>[number];
           ><ElButton v-if="canIssue" type="primary" :disabled="busy" @click="openIssue"
             >{{ tr('ui.equipment.text0504') }}</ElButton
           ><ElButton
-            v-if="form.id && form.status === '草稿' && auth.can('inventoryRequisition', PermissionAction.DELETE)"
+            v-if="form.id && form.status === InventoryRequisitionStatus.DRAFT && auth.can('inventoryRequisition', PermissionAction.DELETE)"
             type="danger"
             plain
             :disabled="busy"
@@ -969,7 +982,7 @@ type TableColumnRow5 = NonNullable<ReturnType<typeof tableColumnRows5>>[number];
             >{{ tr('ui.equipment.text0146') }}</ElButton
           ><ElButton v-if="canReserve" :disabled="busy" @click="openPool">{{ tr('ui.equipment.text0661') }}</ElButton
           ><ElButton v-if="canReserve" type="primary" :loading="busy" @click="action('reserve')">{{
-            form.status === '部分预留' ? tr('ui.equipment.text0662') : tr('ui.equipment.text0663')
+            form.status === InventoryRequisitionStatus.PARTIALLY_RESERVED ? tr('ui.equipment.text0662') : tr('ui.equipment.text0663')
           }}</ElButton></template
         ></AppFormFooter
       >

@@ -220,7 +220,7 @@ public class DocumentPrintService {
     d.put("purpose", "设备日常维修领用");
     d.put("recipientName", "演示领用人");
     d.put("departmentName", "设备维修部");
-    d.put("taskCode", "wx-202610-0001");
+    d.put("taskCode", "WX-202610-0001");
     var line = new LinkedHashMap<String, String>();
     for (String key : DocumentPrintLayout.COLUMNS.keySet()) line.put(key, "");
     line.putAll(
@@ -242,7 +242,7 @@ public class DocumentPrintService {
             "department",
             "设备维修部",
             "task",
-            "wx-202610-0001"));
+            "WX-202610-0001"));
     line.putAll(
         Map.of(
             "batch",

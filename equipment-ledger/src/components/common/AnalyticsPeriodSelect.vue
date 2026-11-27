@@ -1,7 +1,8 @@
-<script setup lang="ts">import { tr } from '../../i18n';
-
+<script setup lang="ts">
 import { computed } from 'vue';
 import { ElSelect, ElOption, ElDatePicker, ElFormItem } from 'element-plus';
+import { tr } from '../../i18n';
+import { analyticsDateRangeShortcuts } from '../../query/dateRangeShortcuts';
 import {
   periodOptions,
   widgetPeriodOptions,
@@ -9,7 +10,13 @@ import {
   type AnalyticsPeriod,
 } from '../../analytics';
 const model = defineModel<AnalyticsPeriod>({ required: true });
-defineProps<{ independent?: boolean; disabled?: boolean }>();
+const props = defineProps<{
+  independent?: boolean;
+  disabled?: boolean;
+  rangeOnly?: boolean;
+  clearable?: boolean;
+}>();
+const options = computed(() => (props.independent ? widgetPeriodOptions : periodOptions));
 const range = computed({
   get: () => (model.value.from && model.value.to ? [model.value.from, model.value.to] : []),
   set: (v: string[] | null) => {
@@ -21,25 +28,27 @@ const range = computed({
   <ElFormItem class="period-validation" :error="periodError(model)"
     ><div class="analysis-period">
       <ElSelect
+        v-if="!rangeOnly"
         :model-value="model.preset"
         :disabled="disabled"
         :aria-label="tr('ui.equipment.text1298')"
         @update:model-value="model = { preset: String($event) }"
         ><ElOption
-          v-for="p in independent ? widgetPeriodOptions : periodOptions"
+          v-for="p in options"
           :key="p.value"
           :value="p.value"
           :label="p.label" /></ElSelect
       ><ElDatePicker
-        v-if="model.preset === 'custom'"
+        v-if="rangeOnly || model.preset === 'custom'"
         v-model="range"
         :disabled="disabled"
         type="daterange"
         value-format="YYYY-MM-DD"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        range-separator="至"
-        :clearable="false"
+        :shortcuts="analyticsDateRangeShortcuts"
+        :start-placeholder="tr('notify.startDate')"
+        :end-placeholder="tr('notify.endDate')"
+        :range-separator="tr('ui.equipment.text0883')"
+        :clearable="clearable ?? false"
         :unlink-panels="true"
       /></div
   ></ElFormItem>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ActivationStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { tr } from '../i18n';
 
@@ -586,7 +587,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
             ><span>{{ tr('ui.equipment.text0095') }} <b>*</b></span
             ><ElSelect v-model="form.unitId" filterable :placeholder="tr('ui.equipment.text0475')"
               ><ElOption
-                v-for="u in units.filter((x) => x.status === '启用')"
+                v-for="u in units.filter((x) => x.status === ActivationStatus.ENABLED)"
                 :key="u.id"
                 :value="u.id"
                 :label="u.name" /></ElSelect></label

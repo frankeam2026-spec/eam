@@ -37,6 +37,7 @@ import {
   type ReminderPolicy,
   type DefaultPolicy,
   type Delivery,
+  DeliveryStatus,
   type NotificationChannels,
   type DeliveryRetention,
 } from '../../notifications';
@@ -448,17 +449,7 @@ const userColumns = computed(() => [
               :placeholder="tr('notify.sendStatus')"
               class="notification-filter"
               ><ElOption
-                v-for="s in [
-                  'PENDING',
-                  'SENDING',
-                  'SENT',
-                  'FAILED',
-                  'UNKNOWN',
-                  'MISSING_ADDRESS',
-                  'DISABLED',
-                  'NOT_INTEGRATED',
-                  'CANCELLED',
-                ]"
+                v-for="s in Object.values(DeliveryStatus)"
                 :key="s"
                 :value="s"
                 :label="tr('notify.status.' + s)" /></ElSelect
@@ -625,7 +616,9 @@ const userColumns = computed(() => [
               v-if="
                 editable &&
                 row.channel !== 'APP' &&
-                ['FAILED', 'MISSING_ADDRESS', 'DISABLED'].includes(row.status)
+                [DeliveryStatus.FAILED, DeliveryStatus.MISSING_ADDRESS, DeliveryStatus.DISABLED].some(
+                  (status) => status === row.status,
+                )
               "
               link
               type="primary"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { InventoryOutboundStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { isDepartmentCustomColumn } from '../businessConfig';
 import DepartmentValuesText from './common/DepartmentValuesText.vue';
@@ -175,7 +176,7 @@ const route = useRoute(),
 const empty = (): Outbound => ({
   id: '',
   code: '',
-  status: '草稿',
+  status: InventoryOutboundStatus.DRAFT,
   sourceKind: '直接出库',
   warehouseId: '',
   departmentId: '',
@@ -219,7 +220,7 @@ function openPrint(item: { id: string; code?: string }) {
 const direct = computed(() => form.value.sourceKind === '直接出库');
 const writable = computed(
   () =>
-    form.value.status === '草稿' &&
+    form.value.status === InventoryOutboundStatus.DRAFT &&
     (direct.value ? can(form.value.id ? PermissionAction.EDIT_DRAFT : PermissionAction.CREATE_DIRECT_OUTBOUND) : can(PermissionAction.CONFIRM_ISSUE)),
 );
 const guard = useUnsavedChanges(
@@ -369,11 +370,11 @@ function display(r: Outbound | Pending, key: string) {
       : String(r[key] ?? '');
 }
 function tone(status: string) {
-  return status === '已出库' || status === '已完成'
+  return status === InventoryOutboundStatus.ISSUED || status === InventoryOutboundStatus.COMPLETED
     ? 'success'
-    : status === '已冲销'
+    : status === InventoryOutboundStatus.REVERSED
       ? 'danger'
-      : status === '部分出库'
+      : status === InventoryOutboundStatus.PARTIALLY_ISSUED
         ? 'warning'
         : 'info';
 }
@@ -1035,21 +1036,21 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                 ><template v-else
                   ><ElButton link type="primary" @click="openDocument(r.id)">{{ tr('ui.equipment.text0206') }}</ElButton
                   ><ElButton
-                    v-if="r.status === '草稿' && can(PermissionAction.EDIT_DRAFT)"
+                    v-if="r.status === InventoryOutboundStatus.DRAFT && can(PermissionAction.EDIT_DRAFT)"
                     link
                     type="primary"
                     @click="openDocument(r.id)"
                     >{{ tr('ui.equipment.text0207') }}</ElButton
                   >
                   <ElButton
-                    v-if="can(PermissionAction.PRINT) && (r.status !== '草稿' || !can(PermissionAction.EDIT_DRAFT))"
+                    v-if="can(PermissionAction.PRINT) && (r.status !== InventoryOutboundStatus.DRAFT || !can(PermissionAction.EDIT_DRAFT))"
                     link
                     type="primary"
                     @click="openPrint(r)"
                     >{{ tr('ui.equipment.text0549') }}</ElButton
                   >
                   <RowMoreActions
-                    v-if="can(PermissionAction.PRINT) && r.status === '草稿' && can(PermissionAction.EDIT_DRAFT)"
+                    v-if="can(PermissionAction.PRINT) && r.status === InventoryOutboundStatus.DRAFT && can(PermissionAction.EDIT_DRAFT)"
                     :actions="[{ label: '打印', run: () => openPrint(r) }]"
                   />
                 </template> </template></ElTableColumn
@@ -1135,12 +1136,12 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
             @click="removeDraft"
             >{{ tr('ui.equipment.text0146') }}</ElButton
           ><ElButton
-            v-if="form.status === '已出库' && auth.can('inventoryReturn', PermissionAction.CREATE)"
+            v-if="form.status === InventoryOutboundStatus.ISSUED && auth.can('inventoryReturn', PermissionAction.CREATE)"
             @click="correction('returns')"
             >{{ tr('ui.equipment.text0505') }}</ElButton
           ><ElButton
             v-if="
-              form.status === '已出库' &&
+              form.status === InventoryOutboundStatus.ISSUED &&
               !form.id.startsWith('g') &&
               auth.can('inventoryReversal', PermissionAction.CREATE)
             "

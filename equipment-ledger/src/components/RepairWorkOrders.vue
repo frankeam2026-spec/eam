@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ActivationStatus, RepairApprovalGate, RepairOrderStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { isDepartmentCustomColumn } from '../businessConfig';
 import DepartmentValuesText from './common/DepartmentValuesText.vue';
@@ -52,6 +53,7 @@ import { ElButton, ElSelect, ElOption, ElInput, ElCheckbox, ElInputNumber } from
 
 import type { BusinessSort } from './common/BusinessTable.types';
 import AppBusinessTable from './common/AppBusinessTable.vue';
+import EquipmentPickerDialog from './common/EquipmentPickerDialog.vue';
 import AppIcon from './common/AppIcon.vue';
 import RepairUserPicker from './common/RepairUserPicker.vue';
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
@@ -71,26 +73,14 @@ import ListToolbarIcons from './ListToolbarIcons.vue';
 import type { RepairAttachment } from '../api';
 
 type WorkOrder = api.RepairRecord;
-type RepairStatus = WorkOrder['status'];
+
 const props = defineProps<{ currentUser: string; grantedActions: string[] }>();
-const equipmentPickerOpen = ref(false),
-  equipmentSearch = ref(''),
-  equipmentChoices = ref<
-    Array<{
-      id: string;
-      code: string;
-      name: string;
-      department: string;
-      category?: string;
-      model?: string;
-    }>
-  >([]),
-  equipmentLoading = ref(false);
+const equipmentPickerOpen = ref(false);
 const baseData = useBaseDataStore();
 const { faultTypeData } = storeToRefs(baseData);
-const faultTypeNodes = computed(() => faultTypeData.value.filter((x) => x.status === '启用'));
+const faultTypeNodes = computed(() => faultTypeData.value.filter((x) => x.status === ActivationStatus.ENABLED));
 const uploading = ref(false);
-const states: RepairStatus[] = ['审批中', '待提交', '待派工', '待接单', '处理中', '挂起', '待验收', '已完成', '已撤销'];
+const states = Object.values(RepairOrderStatus);
 const route = useRoute(),
   router = useRouter();
 const query = reactive({ keyword: '', status: '', severity: '', department: '' });
@@ -117,7 +107,15 @@ const advancedFields = computed<FilterField[]>(() => [
     ['acceptanceComment', '验收意见'],
   ].map(([key, label]) => ({ key: key!, label: label!, type: 'text' as const })),
   { key: 'faultType', get label() { return tr('ui.equipment.text1040'); }, type: 'tree', nodes: faultTypeNodes.value },
-  { key: 'status', get label() { return tr('ui.equipment.text1041'); }, type: 'choice', options: states },
+  {
+    key: 'status',
+    get label() { return tr('ui.equipment.text1041'); },
+    type: 'choice',
+    options: states,
+    get optionLabels() {
+      return Object.fromEntries(states.map((status) => [status, enumLabel('status', status)]));
+    },
+  },
   { key: 'severity', get label() { return tr('ui.equipment.text1042'); }, type: 'choice', options: ['一般', '紧急', '特急'] },
   ...[
     ['reportedAt', '报修时间'],
@@ -271,7 +269,7 @@ function openCreate() {
     description: '',
     reporter: props.currentUser,
     assignee: '',
-    status: '待派工',
+    status: RepairOrderStatus.PENDING_DISPATCH,
     repairAction: '',
     downtimeMinutes: 0,
     reportedAt: '',
@@ -294,6 +292,7 @@ function openDetail(row: WorkOrder) {
 }
 
 const submitting = ref(false);
+const claimingId = ref('');
 const reportGuard = useUnsavedChanges(
   () => active.value,
   () => drawer.value && !detailMode.value,
@@ -345,7 +344,7 @@ async function save() {
 async function transition(row: WorkOrder, action: string) {
   if (submitting.value || uploading.value) return;
   if (action === 'dispatch' && !row.assignee.trim()) {
-    notice('派工前请填写维修人');
+    notice(tr('ui.equipment.text1066'));
     return;
   }
   if (action === 'complete' && !row.repairAction.trim()) {
@@ -372,12 +371,39 @@ async function transition(row: WorkOrder, action: string) {
   }
 }
 function rowAction(row: WorkOrder) {
-  if (row.status === '待派工' && props.grantedActions.includes(PermissionAction.DISPATCH)) {
+  if (row.canClaim) {
+    void claimOrder(row);
+    return;
+  }
+  if (row.status === RepairOrderStatus.PENDING_DISPATCH && props.grantedActions.includes(PermissionAction.DISPATCH)) {
     dispatchTarget.value = row;
     dispatchPicker.value = true;
     return;
   }
   router.push({ name: 'repair-detail', params: { id: row.id } });
+}
+function rowActionLabel(row: WorkOrder) {
+  if (row.canClaim) return tr('ui.equipment.text1092');
+  if (row.status === RepairOrderStatus.PENDING_DISPATCH && props.grantedActions.includes(PermissionAction.DISPATCH))
+    return tr('ui.equipment.text1053');
+  if (row.status === RepairOrderStatus.PROCESSING || row.status === RepairOrderStatus.SUSPENDED)
+    return tr('ui.equipment.text0766');
+  if (row.status === RepairOrderStatus.PENDING_ACCEPTANCE) return tr('ui.equipment.text0763');
+  return tr('ui.equipment.text0206');
+}
+async function claimOrder(row: WorkOrder) {
+  if (claimingId.value || submitting.value) return;
+  claimingId.value = row.id;
+  try {
+    await api.repairWorkflowAction(row.id, row.rowVersion, { action: 'claim' });
+    window.dispatchEvent(new Event('repair-inbox-changed'));
+    notice(tr('ui.equipment.text1085'), 'success');
+  } catch (error) {
+    notice(error instanceof Error ? error.message : tr('ui.equipment.text0197'));
+  } finally {
+    await load();
+    claimingId.value = '';
+  }
 }
 async function confirmDispatch(ids: string[]) {
   if (!dispatchTarget.value || submitting.value) return;
@@ -390,7 +416,7 @@ async function confirmDispatch(ids: string[]) {
     dispatchPicker.value = false;
     await load();
     window.dispatchEvent(new Event('repair-inbox-changed'));
-    notice('派工完成，等待接单', 'success');
+    notice(tr('repair.dispatch.success'), 'success');
   } catch (e) {
     notice(e instanceof Error ? e.message : tr('ui.equipment.text1048'));
     await load();
@@ -406,52 +432,6 @@ async function loadFaultTypes() {
     notice(e instanceof Error ? e.message : tr('ui.equipment.text1049'));
   }
 }
-const equipmentPage = ref(1),
-  equipmentSize = ref(20),
-  equipmentTotal = ref(0);
-const equipmentKeyword = ref('');
-let equipmentRevision = 0;
-async function loadEquipmentChoices() {
-  if (!equipmentPickerOpen.value) return;
-  const revision = ++equipmentRevision;
-  equipmentLoading.value = true;
-  try {
-    const res = await api.listEquipment({
-      page: equipmentPage.value,
-      size: equipmentSize.value,
-      keyword: equipmentKeyword.value,
-    });
-    if (revision !== equipmentRevision) return;
-    equipmentChoices.value = res.data;
-    equipmentTotal.value = res.page.total;
-  } catch (e) {
-    if (revision !== equipmentRevision) return;
-    equipmentChoices.value = [];
-    equipmentTotal.value = 0;
-    notice(e instanceof Error ? e.message : tr('ui.equipment.text1050'));
-  } finally {
-    if (revision === equipmentRevision) equipmentLoading.value = false;
-  }
-}
-function searchEquipment() {
-  equipmentKeyword.value = equipmentSearch.value.trim();
-  if (equipmentPage.value !== 1) equipmentPage.value = 1;
-  else loadEquipmentChoices();
-}
-function openEquipmentPicker() {
-  equipmentSearch.value = equipmentKeyword.value = '';
-  equipmentPage.value = 1;
-  equipmentPickerOpen.value = true;
-  loadEquipmentChoices();
-}
-watch([equipmentPage, equipmentSize], loadEquipmentChoices);
-watch(equipmentPickerOpen, (open) => {
-  if (!open) {
-    equipmentRevision++;
-    equipmentLoading.value = false;
-  }
-});
-const filteredEquipment = computed(() => equipmentChoices.value);
 const localImageUrls = ref<Record<string, string>>({});
 function attachmentImageUrl(file: RepairAttachment) {
   return localImageUrls.value[file.id] || file.url || file.dataUrl || '';
@@ -470,19 +450,12 @@ const reportAttachmentFiles = computed(() =>
     previewUrl: attachmentImageUrl(file),
   })),
 );
-function chooseEquipment(item: {
-  id: string;
-  code: string;
-  name: string;
-  department: string;
-  categoryId?: string;
-}) {
+function chooseEquipment(item: api.EquipmentRecord) {
   if (!active.value) return;
   active.value.equipmentCode = item.code;
   active.value.equipmentName = item.name;
   active.value.department = item.department;
   active.value.equipmentCategoryId = item.categoryId;
-  equipmentPickerOpen.value = false;
 }
 async function addFiles(files: File[]) {
   if (!active.value) return;
@@ -535,7 +508,6 @@ async function load() {
 }
 onUnmounted(() => {
   ++requestSequence;
-  ++equipmentRevision;
   invalidateList();
 });
 onMounted(() => {
@@ -546,9 +518,6 @@ onMounted(() => {
 const tableColumnRows1 = () => pageRows.value;
 type TableColumnRow1 = NonNullable<ReturnType<typeof tableColumnRows1>>[number];
 
-// Preserve the row type while using native ElTableColumn slots.
-const tableColumnRows2 = () => filteredEquipment.value;
-type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
 const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter } =
   useConditionPopover(
     advancedOpen,
@@ -685,23 +654,24 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
               <ElButton
                 link
                 type="primary"
-                v-if="(row.status==='待提交'&&row.reporterUserId===repairAuth.user?.id&&props.grantedActions.includes(PermissionAction.REPORT))||((row.status === '待派工'&&row.approvalGate!=='REQUIRED')&&props.grantedActions.includes(PermissionAction.EDIT))"
+                v-if="
+                  (row.status === RepairOrderStatus.PENDING_SUBMISSION &&
+                    row.reporterUserId === repairAuth.user?.id &&
+                    props.grantedActions.includes(PermissionAction.REPORT)) ||
+                  (row.status === RepairOrderStatus.PENDING_DISPATCH &&
+                    row.approvalGate !== RepairApprovalGate.REQUIRED &&
+                    props.grantedActions.includes(PermissionAction.EDIT))
+                "
                 @click.stop="openEdit(row)"
               >
                 {{ tr('ui.equipment.text0207') }}</ElButton
-              ><ElButton link type="primary" @click.stop="rowAction(row)">{{
-                row.status === '待派工'
-                  ? props.grantedActions.includes(PermissionAction.DISPATCH)
-                    ? tr('ui.equipment.text1053')
-                    : tr('ui.equipment.text0206')
-                  : row.status === '待接单'
-                    ? tr('ui.equipment.text0206')
-                    : row.status === '处理中' || row.status === '挂起'
-                      ? tr('ui.equipment.text0766')
-                      : row.status === '待验收'
-                        ? tr('ui.equipment.text0763')
-                        : tr('ui.equipment.text0206')
-              }}</ElButton>
+              ><ElButton
+                link
+                type="primary"
+                :loading="claimingId === row.id"
+                :disabled="row.canClaim && (!!claimingId || submitting)"
+                @click.stop="rowAction(row)"
+                >{{ rowActionLabel(row) }}</ElButton>
             </template></ElTableColumn
           ><template #empty
             ><div v-if="!pageRows.length">
@@ -767,7 +737,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                     :model-value="active.equipmentCode"
                     :placeholder="tr('ui.equipment.text1059')"
                     :title="tr('ui.equipment.text0220')"
-                    @open="openEquipmentPicker" /></label
+                    @open="equipmentPickerOpen = true" /></label
                 ><label
                   ><span>{{ tr('ui.equipment.text0081') }}<i>*</i></span
                   ><ElInput
@@ -799,7 +769,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                   ><span>{{ tr('ui.equipment.text1046') }}</span
                   ><ElInput
                     v-model="active.assignee"
-                    :readonly="detailMode && active.status !== '待派工'"
+                    :readonly="detailMode && active.status !== RepairOrderStatus.PENDING_DISPATCH"
                     :placeholder="tr('ui.equipment.text1066')" /></label
                 ><label class="repair-span-2"
                   ><span>{{ tr('ui.equipment.text1044') }}<i>*</i></span
@@ -860,7 +830,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
             <section class="repair-form-group" v-if="detailMode">
               <h3>{{ tr('ui.equipment.text1072') }}</h3>
               <div class="repair-transition-actions">
-                <template v-if="active.status === '待派工'"
+                <template v-if="active.status === RepairOrderStatus.PENDING_DISPATCH"
                   ><ElButton
                     v-if="props.grantedActions.includes(PermissionAction.DISPATCH)"
                     class="repair-primary"
@@ -879,7 +849,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                   >
                     {{ tr('ui.equipment.text1074') }}
                   </ElButton></template
-                ><template v-else-if="active.status === '处理中'"
+                ><template v-else-if="active.status === RepairOrderStatus.PROCESSING"
                   ><ElButton
                     v-if="props.grantedActions.includes(PermissionAction.PROCESS)"
                     class="repair-primary"
@@ -896,7 +866,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                   >
                     {{ tr('ui.equipment.text0421') }}
                   </ElButton></template
-                ><template v-else-if="active.status === '挂起'"
+                ><template v-else-if="active.status === RepairOrderStatus.SUSPENDED"
                   ><ElButton
                     v-if="props.grantedActions.includes(PermissionAction.PROCESS)"
                     class="repair-primary"
@@ -906,7 +876,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                   >
                     {{ tr('ui.equipment.text1076') }}
                   </ElButton></template
-                ><template v-else-if="active.status === '待验收'"
+                ><template v-else-if="active.status === RepairOrderStatus.PENDING_ACCEPTANCE"
                   ><ElButton
                     v-if="props.grantedActions.includes(PermissionAction.ACCEPT)"
                     class="repair-primary"
@@ -945,93 +915,11 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
         </section>
       </div></Transition
     >
-    <Transition name="fade"
-      ><div
-        v-if="equipmentPickerOpen"
-        class="equipment-picker-mask"
-        @click.self="equipmentPickerOpen = false"
-      >
-        <section class="equipment-picker-dialog" role="dialog" aria-modal="true">
-          <header>
-            <b>{{ tr('ui.equipment.text0220') }}</b
-            ><ElButton :aria-label="tr('ui.equipment.text0076')" @click="equipmentPickerOpen = false" native-type="button"
-              ><AppIcon name="Close"
-            /></ElButton>
-          </header>
-          <div class="equipment-picker-toolbar">
-            <ElInput
-              v-model="equipmentSearch"
-              autofocus
-              :placeholder="tr('ui.equipment.text1081')"
-              @keyup.enter="searchEquipment"
-            /><ElButton class="repair-secondary" @click="searchEquipment">{{ tr('ui.equipment.text0700') }}</ElButton
-            ><span>{{ tr('ui.equipment.text0309') }} {{ equipmentTotal }} {{ tr('ui.equipment.text0394') }}</span>
-          </div>
-          <div class="equipment-picker-table">
-            <AppBusinessTable
-              :rows="filteredEquipment"
-              :pagination="false"
-              :fill="false"
-              :framed="false"
-              class="business-table"
-              @row-double-click="
-                (item) => {
-                  chooseEquipment(item);
-                }
-              "
-              ><!-- @vue-generic {TableColumnRow2} -->
-              <ElTableColumn :min-width="150"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0078') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">{{
-                  item.code
-                }}</template></ElTableColumn
-              ><!-- @vue-generic {TableColumnRow2} -->
-              <ElTableColumn :min-width="210"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0081') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">
-                  <b>{{ item.name }}</b>
-                </template></ElTableColumn
-              ><!-- @vue-generic {TableColumnRow2} -->
-              <ElTableColumn :min-width="150"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text1082') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">{{
-                  item.category || ''
-                }}</template></ElTableColumn
-              ><!-- @vue-generic {TableColumnRow2} -->
-              <ElTableColumn :min-width="150"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0091') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }">{{
-                  item.model || ''
-                }}</template></ElTableColumn
-              ><!-- @vue-generic {TableColumnRow2} -->
-              <ElTableColumn :min-width="150"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0098') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }"><DepartmentText :value="item.department" /></template></ElTableColumn
-              ><!-- @vue-generic {TableColumnRow2} -->
-              <ElTableColumn fixed="right" :width="170" :min-width="156" :resizable="false"
-                ><template #header><div class="table-header-label">{{ tr('ui.equipment.text0145') }}</div></template
-                ><template #default="{ row: item, $index: tableRowIndex }"
-                  ><ElButton class="repair-link" @click="chooseEquipment(item)" type="primary" link>
-                    {{ tr('ui.equipment.text0848') }}
-                  </ElButton></template
-                ></ElTableColumn
-              ><template #empty
-                ><div v-if="equipmentLoading">{{ tr('ui.equipment.text1083') }}</div>
-                <div v-else-if="!filteredEquipment.length">{{ tr('ui.equipment.text1084') }}</div></template
-              ></AppBusinessTable
-            >
-          </div>
-          <footer>
-            <AppPagination
-              v-model:page="equipmentPage"
-              v-model:page-size="equipmentSize"
-              :total="equipmentTotal"
-            />
-            <ElButton class="repair-secondary" @click="equipmentPickerOpen = false">{{ tr('ui.equipment.text0157') }}</ElButton>
-          </footer>
-        </section>
-      </div></Transition
-    >
+    <EquipmentPickerDialog
+      v-model="equipmentPickerOpen"
+      show-category
+      @select="chooseEquipment"
+    />
   </section>
 </template>
 
@@ -1165,82 +1053,6 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
   display: flex;
   align-items: center;
   gap: 5px;
-}
-.equipment-picker-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 45;
-  background: #17243b66;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-}
-.equipment-picker-dialog {
-  width: min(1040px, 96vw);
-  max-height: min(760px, 90vh);
-  background: white;
-  border-radius: 7px;
-  box-shadow: 0 16px 50px #10213b38;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.equipment-picker-dialog > header {
-  height: 50px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 16px;
-  border-bottom: 1px solid #e9ecf1;
-}
-.equipment-picker-dialog > header b {
-  font-size: 15px;
-}
-.equipment-picker-dialog > header button {
-  border: 0;
-  background: none;
-  font-size: 22px;
-  color: #7b8797;
-  cursor: pointer;
-}
-.equipment-picker-toolbar {
-  height: 52px;
-  flex: none;
-  padding: 8px 14px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.equipment-picker-toolbar span {
-  font-size: 12px;
-  color: #8792a1;
-}
-.equipment-picker-table {
-  overflow: auto;
-  flex: 1;
-}
-.equipment-picker-table table {
-  width: 100%;
-  min-width: 700px;
-  border-collapse: collapse;
-  text-align: left;
-}
-.equipment-picker-table :deep(th) {
-  position: sticky;
-  top: 0;
-}
-.equipment-picker-table :deep(tbody tr) {
-  cursor: pointer;
-}
-.equipment-picker-dialog > footer {
-  height: 50px;
-  flex: none;
-  border-top: 1px solid #e9ecf1;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 14px;
 }
 .repair-mask {
   position: fixed;
@@ -1470,9 +1282,5 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
 }
 .repair-table-scroll :deep(tbody tr) {
   cursor: pointer;
-}
-.equipment-picker-dialog footer {
-  justify-content: space-between;
-  gap: 16px;
 }
 </style>

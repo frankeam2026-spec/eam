@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { InventoryReceiptStatus } from '../statusCodes';
 import { PermissionAction } from '../permissionActions';
 import { isDepartmentCustomColumn } from '../businessConfig';
 import DepartmentValuesText from './common/DepartmentValuesText.vue';
@@ -65,7 +66,7 @@ const empty = (): Receipt => ({
   warehouseId: '',
   supplier: '',
   remark: '',
-  status: '草稿',
+  status: InventoryReceiptStatus.DRAFT,
   lines: [],
 });
 const form = ref(empty()),
@@ -88,7 +89,7 @@ const hasBatch = computed(() =>
 );
 const readOnly = computed(
   () =>
-    form.value.status !== '草稿' || !auth.can('inventoryReceipt', form.value.id ? PermissionAction.EDIT : PermissionAction.CREATE),
+    form.value.status !== InventoryReceiptStatus.DRAFT || !auth.can('inventoryReceipt', form.value.id ? PermissionAction.EDIT : PermissionAction.CREATE),
 );
 const guard = useUnsavedChanges(
   () => form.value,
@@ -494,7 +495,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
                   >{{ row.code }}</ElButton
                 ><ElTag
                   v-else-if="key === 'status'"
-                  :type="row.status === '已入库' ? 'success' : 'warning'"
+                  :type="row.status === InventoryReceiptStatus.RECEIVED ? 'success' : 'warning'"
                   >{{ enumLabel('status',row.status) }}</ElTag
                 ><DepartmentValuesText v-else-if="isDepartmentCustomColumn(customDepartmentDefinitions, key)" :value="String(display(row, key))" :ids="row.customFields?.[key.slice(7)]" /><span v-else>{{ display(row, key) }}</span>
               </template></ElTableColumn
@@ -511,7 +512,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
                   type="primary"
                   link
                   @click="router.push({ name: 'inventory-receipt-detail', params: { id: row.id } })"
-                  >{{ row.status === '草稿' ? tr('ui.equipment.text0207') : tr('ui.equipment.text0206') }}</ElButton
+                  >{{ row.status === InventoryReceiptStatus.DRAFT ? tr('ui.equipment.text0207') : tr('ui.equipment.text0206') }}</ElButton
                 >
               </template></ElTableColumn
             ><template #empty
@@ -552,7 +553,7 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
         <AppBackButton :disabled="busy" @click="back" /><strong>{{
           form.id ? form.code : tr('ui.equipment.text0624')
         }}</strong
-        ><ElTag :type="form.status === '已入库' ? 'success' : 'warning'">{{ enumLabel('status',form.status) }}</ElTag>
+        ><ElTag :type="form.status === InventoryReceiptStatus.RECEIVED ? 'success' : 'warning'">{{ enumLabel('status',form.status) }}</ElTag>
       </header>
       <div v-if="!loading && !error" class="editor-scroll" :inert="busy">
         <div class="metadata">
@@ -760,14 +761,14 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
           >{{ tr('ui.equipment.text0275') }}</ElButton
         ><ElButton
           v-if="
-            !error && !loading && form.status === '草稿' && auth.can('inventoryReceipt', PermissionAction.STOCK_IN)
+            !error && !loading && form.status === InventoryReceiptStatus.DRAFT && auth.can('inventoryReceipt', PermissionAction.STOCK_IN)
           "
           type="primary"
           :disabled="busy || !form.id || guard.dirty.value"
           @click="confirm"
           >{{ tr('ui.equipment.text0618') }}</ElButton
         ><ElButton
-          v-if="form.id && form.status === '草稿' && auth.can('inventoryReceipt', PermissionAction.DELETE)"
+          v-if="form.id && form.status === InventoryReceiptStatus.DRAFT && auth.can('inventoryReceipt', PermissionAction.DELETE)"
           type="danger"
           plain
           :disabled="busy"

@@ -16,6 +16,7 @@ import com.windasoft.eam.domain.equipment.EquipmentSpareStatus;
 import com.windasoft.eam.domain.repair.LegacyRepairMaterialStatus;
 import com.windasoft.eam.domain.repair.RepairMethod;
 import com.windasoft.eam.domain.repair.RepairNoticeKind;
+import com.windasoft.eam.domain.repair.RepairEventLabel;
 import com.windasoft.eam.domain.repair.RepairOrderStatus;
 import com.windasoft.eam.domain.repair.RepairWorkflowAction;
 import com.windasoft.eam.domain.system.PermissionAction;
@@ -187,9 +188,10 @@ public class RepairWorkflowService {
     Map<String, Object> details = new LinkedHashMap<>();
     details.put("before", previous);
     String label;
-    switch (RepairWorkflowAction.parse(action)) {
+    var workflowAction = RepairWorkflowAction.parse(action);
+    switch (workflowAction) {
       case DISPATCH, TRANSFER -> {
-        if (action.equals("dispatch")) {
+        if (workflowAction == RepairWorkflowAction.DISPATCH) {
           permissions.checkRepair(row, PermissionAction.DISPATCH);
           state(row, RepairOrderStatus.PENDING_DISPATCH.code());
         } else {
@@ -215,12 +217,14 @@ public class RepairWorkflowService {
         row.setDispatcherUserId(auth.userId());
         row.setAssigneeUserId(null); // Explicit SQL clears the previous owner (MP skips nulls).
         row.setAssignee(String.join("、", names));
-        if (action.equals("dispatch")) row.setDispatchedAt(LocalDateTime.now());
+        if (workflowAction == RepairWorkflowAction.DISPATCH) row.setDispatchedAt(LocalDateTime.now());
         row.setStatus(RepairOrderStatus.PENDING_CLAIM.code());
         orders.clearOwner(auth.tenantId(), id);
         if (!ids.contains(auth.userId())) todo(row, auth.userId(), "等待接单", true);
         details.put("recipients", names);
-        label = action.equals("dispatch") ? "派工" : "转派";
+        label = (workflowAction == RepairWorkflowAction.DISPATCH
+            ? RepairEventLabel.DISPATCHED
+            : RepairEventLabel.TRANSFERRED).code();
       }
       case CLAIM -> {
         row.setClaimedAt(LocalDateTime.now());
@@ -469,7 +473,7 @@ public class RepairWorkflowService {
     }
     details.put("after", row.getStatus());
     VersionGuard.updated(orders.update(row));
-    if (RepairWorkflowAction.parse(action) == RepairWorkflowAction.PROCESS) {
+    if (workflowAction == RepairWorkflowAction.PROCESS) {
       relations.saveProcessing(row);
     }
     record(row, label, details);

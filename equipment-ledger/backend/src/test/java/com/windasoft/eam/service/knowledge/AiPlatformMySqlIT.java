@@ -3,6 +3,7 @@ package com.windasoft.eam.service.knowledge;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.windasoft.eam.domain.system.PermissionAction;
 import com.windasoft.eam.dto.system.PermissionScope;
 import com.windasoft.eam.repository.knowledge.*;
@@ -25,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
@@ -59,11 +61,29 @@ class AiPlatformMySqlIT {
   @Autowired KnowledgeIndexService indexing;
   @Autowired KnowledgeSearchRepository search;
   @Autowired KnowledgeVectorClient vectors;
+  @Autowired KnowledgeConversationRepository conversations;
+  @Autowired ObjectMapper json;
 
   @BeforeEach
   void identity() {
     when(auth.tenantId()).thenReturn(990112L);
     when(auth.userId()).thenReturn(990113L);
+  }
+
+  @Test
+  @Transactional
+  void conversationProjectionPreservesWireFieldsAndTimestamp() {
+    long tenant = 990112, user = 990113, conversation = 9107099254740993L;
+    conversations.create(tenant, user, conversation);
+    db.update("UPDATE eam_ai_conversation SET updated_at='2026-11-24 10:00:00.123456' WHERE id=?",
+        conversation);
+    var legacy = db.queryForMap(
+        "SELECT CAST(id AS CHAR) id,title,updated_at updatedAt FROM eam_ai_conversation WHERE id=?",
+        conversation);
+    var row = conversations.list(tenant, user, 1, 20).getFirst();
+    assertEquals(json.valueToTree(legacy), json.valueToTree(row));
+    assertTrue(conversations.list(tenant, user + 1, 1, 20).isEmpty());
+    assertTrue(conversations.list(tenant + 1, user, 1, 20).isEmpty());
   }
 
   @Test

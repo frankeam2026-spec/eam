@@ -29,7 +29,7 @@ public class RepairRelationsRepository {
     return row;
   }
 
-  public <T extends List<RepairOrder>> T hydrate(T rows) {
+  public <T extends List<? extends RepairOrder>> T hydrate(T rows) {
     for (var group :
         rows.stream()
             .collect(java.util.stream.Collectors.groupingBy(RepairOrder::getTenantId))

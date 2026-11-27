@@ -1,4 +1,6 @@
-<script setup lang="ts">import { tr } from '../../i18n';
+<script setup lang="ts">
+import { tr } from '../../i18n';
+import { RepairOrderStatus } from '../../statusCodes';
 
 import { ElButton } from 'element-plus';
 
@@ -31,7 +33,13 @@ async function load() {
         {
           field: 'status',
           operator: 'in',
-          values: ['待派工', '待接单', '处理中', '挂起', '待验收'],
+          values: [
+            RepairOrderStatus.PENDING_DISPATCH,
+            RepairOrderStatus.PENDING_CLAIM,
+            RepairOrderStatus.PROCESSING,
+            RepairOrderStatus.SUSPENDED,
+            RepairOrderStatus.PENDING_ACCEPTANCE,
+          ],
         },
       ]),
     });

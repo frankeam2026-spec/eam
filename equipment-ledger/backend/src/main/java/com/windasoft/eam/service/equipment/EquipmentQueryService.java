@@ -20,6 +20,8 @@ import com.windasoft.eam.dto.equipment.EquipmentNavigationNode;
 import com.windasoft.eam.dto.equipment.EquipmentOptions;
 import com.windasoft.eam.dto.equipment.EquipmentOwnerView;
 import com.windasoft.eam.dto.equipment.EquipmentPage;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory;
+import com.windasoft.eam.dto.equipment.EquipmentRepairHistory.Range;
 import com.windasoft.eam.dto.equipment.EquipmentView;
 import com.windasoft.eam.entity.basedata.BaseItem;
 import com.windasoft.eam.entity.equipment.Equipment;
@@ -352,6 +354,22 @@ public class EquipmentQueryService {
     var equipment = require(id);
     permissions.checkEquipment(equipment, PermissionAction.VIEW);
     return historyQueries.history(equipment, view(equipment));
+  }
+
+  @Transactional(readOnly = true)
+  public EquipmentHistoryView historyWithoutRepairs(long id) {
+    var equipment = require(id);
+    permissions.checkEquipment(equipment, PermissionAction.VIEW);
+    return historyQueries.history(equipment, view(equipment), false);
+  }
+
+  /** 只有可查看设备的人才能读取其维修分析，工单范围由维修履历用例再次约束。 */
+  @Transactional(readOnly = true)
+  public EquipmentRepairHistory repairHistory(
+      long id, Range range, LocalDate start, LocalDate end, int page, int size) {
+    var equipment = require(id);
+    permissions.checkEquipment(equipment, PermissionAction.VIEW);
+    return historyQueries.repairHistory(equipment, range, start, end, page, size);
   }
 
   private Equipment require(long id) {

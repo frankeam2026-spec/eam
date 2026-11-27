@@ -111,7 +111,9 @@ public class RepairOrderController {
   public RepairListResponse list(@RequestParam Map<String, String> params) {
     var result = queries.list(params);
     return new RepairListResponse(
-        result.page().getRecords().stream().map(views::view).toList(),
+        result.page().getRecords().stream()
+            .map(row -> views.view(row, row.isCanClaim()))
+            .toList(),
         new PageResult.Page(
             Math.toIntExact(result.page().getCurrent()),
             Math.toIntExact(result.page().getSize()),

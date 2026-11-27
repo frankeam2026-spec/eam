@@ -2,11 +2,11 @@
 
 import { ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import { init, use, type EChartsType, type EChartsCoreOption } from 'echarts/core';
-import { BarChart, LineChart } from 'echarts/charts';
+import { BarChart, LineChart, PieChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components';
 import { analyticsColors } from './analyticsPalette';
 import { CanvasRenderer } from 'echarts/renderers';
-use([BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
+use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 const props = defineProps<{ option: EChartsCoreOption; height?: number }>();
 const emit = defineEmits<{ select: [{ dataIndex: number; seriesIndex: number; name: string }] }>();
 const root = ref<HTMLDivElement>();

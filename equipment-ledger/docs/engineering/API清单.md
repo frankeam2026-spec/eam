@@ -19,6 +19,12 @@
 
 2026-10-30补充：`GET/PUT /api/v1/workflow/templates/repair-approval-setting?companyId=...`查询／维护公司报修审批开关；查看／发布权限及公司范围分别校验，PUT传`required,rowVersion`。`POST /api/v1/repairs/{id}/approval-submit`仅本人重提待提交报修，请求体传`rowVersion`。审批办理仍复用`/api/v1/workflow/instances/{id}/act`和`/withdraw`，只允许被分配办理人／申请人。`GET /api/v1/repairs/{id}/workflow`增加`approvalRounds,canResubmit`，报修查看授权先于审批历史返回。
 
+设备维修履历使用 `range=RECENT/ALL/CUSTOM`、`start/end`（自定义范围，包含两端日期）及 `page/size`。默认以业务时区的当天向前推 12 个月。工单按报修日期和用户的设备、工单查看权限筛选，响应带实际范围、分页明细及两份分布。类型分布排除撤销工单，原因分布只计已验收的完成工单。旧 `/history` 默认仍包含维修记录，设备档案用 `includeRepairs=false` 将维修查询延迟到维修页签。
+
+维修界面统一显示「派单」「待派单」。工单状态、角色授权和历史待办沿用原有 `待派工`、`派工` 编码。前端流转判断、筛选和待办跳转引用固定编码，展示通过语言包翻译。
+
+`GET /api/v1/repairs` 在原分页查询中返回列表行的 `canClaim`，由当前租户、当前用户、本轮待接单候选和工单状态共同决定。列表与详情使用同一接单入口 `POST /api/v1/repairs/{id}/workflow?rowVersion=...`，请求体为 `{"action":"claim"}`，由该入口在事务内复核资格和版本。
+
 | 模块 | 方法 | 路径 | Controller | 处理方法 |
 |---|---|---|---|---|
 | equipment | POST | /api/v1/equipment | EquipmentController | create |
@@ -38,6 +44,7 @@
 | equipment | GET | /api/v1/equipment/navigation-tree | EquipmentQueryController | navigationTree |
 | equipment | GET | /api/v1/equipment/batch-options | EquipmentQueryController | batchOptions |
 | equipment | GET | /api/v1/equipment/{id}/history | EquipmentQueryController | history |
+| equipment | GET | /api/v1/equipment/{id}/repair-history | EquipmentQueryController | repairHistory |
 | equipment | GET | /api/v1/equipment/child-candidates | EquipmentSelectionController | childCandidates |
 | equipment | GET | /api/v1/equipment/bom-materials | EquipmentSelectionController | bomMaterials |
 | repair | POST | /api/v1/repairs/attachments | RepairOrderController | upload |

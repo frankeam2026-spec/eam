@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AssistantTurnStatus } from '../../statusCodes';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElButton, ElInput, ElAlert } from 'element-plus';
 import AppIcon from '../common/AppIcon.vue';
@@ -11,8 +12,8 @@ import KnowledgeWorkInbox, { type InboxResult } from './KnowledgeWorkInbox.vue';
 import type { BusinessQuery } from './businessQueries';
 import KnowledgeSourcePreview from './KnowledgeSourcePreview.vue';
 import PagedChoiceField from '../common/PagedChoiceField.vue';
-import { listEquipment, getEquipment } from '../../api';
-import type { SelectorRow } from '../../selectors';
+import { getEquipment } from '../../api';
+import { listEquipmentChoices, type SelectorRow } from '../../selectors';
 import AnalyticsWidget from '../common/AnalyticsWidget.vue';
 import type {
   AnalyticsMetric,
@@ -30,9 +31,6 @@ const emit = defineEmits<{ layout: [state: { open: boolean; overlay: boolean }] 
 const viewport = ref(window.innerWidth);
 const selectedEquipment = ref(''),
   equipmentOptions = ref<SelectorRow[]>([]);
-async function equipmentRows(q: string, page: number, size: number) {
-  return listEquipment({ q, page, size });
-}
 function selectEquipment(rows: SelectorRow[]) {
   if (busy.value) return;
   clear();
@@ -150,7 +148,7 @@ async function selectSession(id: string, older = false) {
       {
         exchangeId: turn.id,
         role: 'assistant' as const,
-        text: turn.status === 'SUCCEEDED' ? turn.answer : tr('xiaozhu.incomplete'),
+        text: turn.status === AssistantTurnStatus.SUCCEEDED ? turn.answer : tr('xiaozhu.incomplete'),
         citations: turn.citations,
       },
     ]);
@@ -409,7 +407,7 @@ onBeforeUnmount(() => {
         :model-value="selectedEquipment"
         :options="equipmentOptions"
         :disabled="busy"
-        :load-rows="equipmentRows"
+        :load-rows="listEquipmentChoices"
         :placeholder="tr('xiaozhu.chooseEquipment')"
         :columns="[
           { key: 'code', label: tr('xiaozhu.equipmentCode') },
