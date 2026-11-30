@@ -135,7 +135,7 @@ const colors: Record<string, string> = {
 <style scoped>
 .equipment-events-panel {
   min-width: 0;
-  /* padding: 16px; */
+  padding: 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);

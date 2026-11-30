@@ -12,6 +12,7 @@ class RepairViewAssemblerTest {
   RepairOrder row() {
     var r = new RepairOrder();
     r.setId(9007199254740993L);
+    r.setEquipmentId(9007199254740995L);
     r.setCustomFields(Map.of());
     r.setCustomFieldLabels(Map.of());
     r.setCustomSchemaVersion(0);
@@ -23,6 +24,7 @@ class RepairViewAssemblerTest {
   void viewNeedsNoDatabaseAndPreservesIdDateAndEmptyShapes() {
     var view = new RepairViewAssembler(new ObjectMapper()).view(row());
     assertEquals("9007199254740993", view.id());
+    assertEquals("9007199254740995", view.equipmentId());
     assertEquals("2026-11-02T08:30", view.reportedAt());
     assertEquals("", view.equipmentCategoryId());
     assertTrue(view.attachments().isArray());

@@ -12,6 +12,7 @@ import com.windasoft.eam.dto.repair.RepairForm;
 import com.windasoft.eam.dto.repair.RepairOrderView;
 import com.windasoft.eam.entity.repair.RepairOrder;
 import com.windasoft.eam.repository.equipment.EquipmentNumberRepository;
+import com.windasoft.eam.repository.equipment.EquipmentWriteRepository;
 import com.windasoft.eam.repository.equipment.EquipmentQueryRepository;
 import com.windasoft.eam.repository.repair.RepairOrderRepository;
 import com.windasoft.eam.service.basedata.BaseDataReferenceService;
@@ -41,6 +42,7 @@ public class RepairOrderService {
   private final RepairOrderRepository repository;
   private final EquipmentQueryRepository equipmentRows;
   private final EquipmentNumberRepository numbers;
+  private final EquipmentWriteRepository equipmentWrites;
   private final RepairWorkflowService workflow;
   private final ObjectMapper objectMapper;
   private final RepairRelationsService relations;
@@ -60,7 +62,9 @@ public class RepairOrderService {
       RepairRelationsService relations,
       EquipmentQueryRepository equipmentRows,
       EquipmentNumberRepository numbers,
-      RepairQueryService viewData) {
+      RepairQueryService viewData,
+      EquipmentWriteRepository equipmentWrites) {
+    this.equipmentWrites = equipmentWrites;
     this.viewData = viewData;
     this.equipmentRows = equipmentRows;
     this.numbers = numbers;
@@ -90,6 +94,7 @@ public class RepairOrderService {
     row.setDeleted(0);
     approvals.prepare(row);
     repository.insert(row);
+    synchronizeEquipmentStatus(row);
     relations.saveReport(row);
     custom.save(
         "repair_report",
@@ -103,10 +108,12 @@ public class RepairOrderService {
         row,
         "报修",
         Map.of(
+            "equipmentStatus",
+            row.getEquipmentStatus(),
             "description",
             row.getDescription(),
             "faultTypeId",
-            row.getFaultTypeId().toString(),
+            row.getFaultTypeId() == null ? "" : row.getFaultTypeId().toString(),
             "faultType",
             row.getFaultType(),
             "reportedAt",
@@ -135,6 +142,7 @@ public class RepairOrderService {
     permissions.checkRepair(row, ownReturned ? PermissionAction.REPORT : PermissionAction.EDIT);
     approvals.requireCompanyChangeAllowed(originalCompany, row);
     VersionGuard.updated(repository.update(row));
+    synchronizeEquipmentStatus(row);
     relations.saveReport(row);
     custom.save(
         "repair_report",
@@ -148,10 +156,12 @@ public class RepairOrderService {
         row,
         "编辑报修",
         Map.of(
+            "equipmentStatus",
+            row.getEquipmentStatus(),
             "description",
             row.getDescription(),
             "faultTypeId",
-            row.getFaultTypeId().toString(),
+            row.getFaultTypeId() == null ? "" : row.getFaultTypeId().toString(),
             "faultType",
             row.getFaultType(),
             "attachments",
@@ -247,14 +257,31 @@ public class RepairOrderService {
   }
 
   private void copy(RepairForm f, RepairOrder row) {
-    var fault =
-        references.required(auth.tenantId(), f.faultTypeId(), "FAULT_TYPE", "faultTypeId", "故障类型");
-    row.setFaultTypeId(fault.getId());
-    row.setFaultType(fault.getName());
+    // 故障类型由维修处理阶段确认；编辑报修不清除历史已确认分类。
+    if (f.faultTypeId() != null) {
+      // 兼容异常转维修等内部调用提供的已确认分类；报修表单不再采集该字段。
+      var fault = references.required(auth.tenantId(), f.faultTypeId(), "FAULT_TYPE", "faultTypeId", "故障类型");
+      row.setFaultTypeId(fault.getId());
+      row.setFaultType(fault.getName());
+    }
+    if (row.getFaultType() == null) row.setFaultType("");
+    if (!List.of("带病运行", "故障").contains(f.equipmentStatus() == null ? "" : f.equipmentStatus()))
+      throw new LocalizedArgumentException("ui.validation.message8");
+    row.setEquipmentStatus(f.equipmentStatus());
     row.setSeverity(f.severity());
     row.setDescription(f.description().trim());
     row.setAttachmentsJson(
         workflow == null ? jsonString(f.attachments()) : workflow.attachments(f.attachments()));
+  }
+
+  /** 报修授权已校验后，在同一事务内更新台账；版本冲突或后续失败会回滚工单和设备状态。
+   * 报修权限允许此处更新健康状态，不要求额外的台账编辑权限；不修改使用状态。
+   */
+  private void synchronizeEquipmentStatus(RepairOrder row) {
+    var equipment = equipmentWrites.find(auth.tenantId(), row.getEquipmentId());
+    if (equipment == null) throw new LocalizedArgumentException("server.common.message0064");
+    VersionGuard.updated(equipmentWrites.updateRepairStatus(auth.tenantId(), equipment.getId(),
+        equipment.getRowVersion(), row.getEquipmentStatus(), auth.userId()));
   }
 
   private void setEquipmentAndReporter(RepairOrder row, String code) {

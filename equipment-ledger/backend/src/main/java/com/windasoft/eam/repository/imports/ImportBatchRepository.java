@@ -1,10 +1,12 @@
 package com.windasoft.eam.repository.imports;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.windasoft.eam.dto.imports.ImportColumn;
 import com.windasoft.eam.dto.imports.ImportIssue;
 import com.windasoft.eam.dto.imports.ImportPreview.Column;
 import com.windasoft.eam.dto.imports.ImportWorkbook;
+import com.windasoft.eam.entity.imports.ImportBatch;
 import java.util.*;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,9 +16,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ImportBatchRepository {
   private final JdbcTemplate db;
+  private final ImportBatchMapper mapper;
 
-  public ImportBatchRepository(JdbcTemplate db) {
+  public ImportBatchRepository(JdbcTemplate db, ImportBatchMapper mapper) {
     this.db = db;
+    this.mapper = mapper;
   }
 
   public void create(String id, long tenant, long actor, String name, long size, String sha) {
@@ -35,7 +39,8 @@ public class ImportBatchRepository {
   public Map<String, Object> find(String id, long tenant, long actor, boolean lock) {
     var rows =
         db.queryForList(
-            "SELECT * FROM eam_import_batch WHERE id=? AND tenant_id=? AND actor_id=?"
+            "SELECT * FROM eam_import_batch WHERE object_key='equipment' AND id=? AND tenant_id=?"
+                + " AND actor_id=?"
                 + (lock ? " FOR UPDATE" : ""),
             id,
             tenant,
@@ -46,7 +51,8 @@ public class ImportBatchRepository {
   }
 
   public Map<String, Object> internal(String id) {
-    return db.queryForMap("SELECT * FROM eam_import_batch WHERE id=?", id);
+    return db.queryForMap(
+        "SELECT * FROM eam_import_batch WHERE object_key='equipment' AND id=?", id);
   }
 
   public void columns(String id, List<ImportColumn> columns) {
@@ -186,7 +192,7 @@ public class ImportBatchRepository {
 
   public List<Integer> rowNumbers(String id, boolean errors, int page, int size) {
     return db.queryForList(
-        "SELECT r.row_no FROM eam_equipment_import_row r WHERE r.batch_id=?"
+        "SELECT DISTINCT r.row_no FROM eam_import_cell r WHERE r.batch_id=?"
             + (errors
                 ? " AND EXISTS(SELECT 1 FROM eam_import_issue e WHERE e.batch_id=r.batch_id AND"
                     + " e.row_no=r.row_no)"
@@ -218,27 +224,28 @@ public class ImportBatchRepository {
   public List<String> recover() {
     var ids =
         db.queryForList(
-            "SELECT id FROM eam_import_batch WHERE state IN ('VALIDATING','IMPORTING')",
+            "SELECT id FROM eam_import_batch WHERE object_key='equipment' AND state IN"
+                + " ('VALIDATING','IMPORTING')",
             String.class);
     db.update(
         "UPDATE eam_import_batch SET"
             + " state='FAILED',message='服务重启中断处理，本次新增0条。请重新上传校验。',success_rows=0,row_version=row_version+1"
-            + " WHERE state IN ('VALIDATING','IMPORTING')");
+            + " WHERE object_key='equipment' AND state IN ('VALIDATING','IMPORTING')");
     return ids;
   }
 
   public List<String> expired() {
     return db.queryForList(
-        "SELECT id FROM eam_import_batch WHERE purged_at IS NULL AND expires_at<NOW() AND state NOT"
-            + " IN ('VALIDATING','IMPORTING','EXPIRED')",
+        "SELECT id FROM eam_import_batch WHERE object_key='equipment' AND purged_at IS NULL AND"
+            + " expires_at<NOW() AND state NOT IN ('VALIDATING','IMPORTING','EXPIRED')",
         String.class);
   }
 
   public boolean expire(String id) {
     var rows =
         db.queryForList(
-            "SELECT state FROM eam_import_batch WHERE id=? AND expires_at<NOW() AND purged_at IS"
-                + " NULL FOR UPDATE",
+            "SELECT state FROM eam_import_batch WHERE object_key='equipment' AND id=? AND"
+                + " expires_at<NOW() AND purged_at IS NULL FOR UPDATE",
             id);
     if (rows.isEmpty() || Set.of("VALIDATING", "IMPORTING").contains(rows.getFirst().get("state")))
       return false;
@@ -251,5 +258,71 @@ public class ImportBatchRepository {
             + " WHERE id=?",
         id);
     return true;
+  }
+
+  public void insert(ImportBatch batch) {
+    mapper.insert(batch);
+  }
+
+  public ImportBatch owned(String id, String object, long tenant, long actor, boolean lock) {
+    var batch =
+        mapper.selectOne(
+            new LambdaQueryWrapper<ImportBatch>()
+                .eq(ImportBatch::getId, id)
+                .eq(ImportBatch::getObjectKey, object)
+                .eq(ImportBatch::getTenantId, tenant)
+                .eq(ImportBatch::getActorId, actor)
+                .last(lock ? "FOR UPDATE" : ""));
+    if (batch == null)
+      throw new com.windasoft.eam.common.LocalizedArgumentException("server.imports.message0001");
+    return batch;
+  }
+
+  /** 调用方已锁定并验证对象/租户/操作者；批次版本递增与业务提交处于同一事务。 */
+  public void update(ImportBatch batch) {
+    mapper.updateById(batch);
+  }
+
+  public record InputCell(int rowNo, String fieldKey, String rawValue, boolean formulaFlag) {}
+
+  public List<ImportWorkbook.InputRow> inputs(String id) {
+    var rows = new LinkedHashMap<Integer, Map<String, String>>();
+    var formulas = new HashMap<Integer, Set<String>>();
+    // 原始输入为按列定义的动态单元格；查询按文件行列次序重建，仅供重新校验和错误报告。
+    for (var cell :
+        db.query(
+            "SELECT row_no,field_key,raw_value,formula_flag FROM eam_import_cell WHERE batch_id=?"
+                + " ORDER BY row_no,field_key",
+            DataClassRowMapper.newInstance(InputCell.class),
+            id)) {
+      rows.computeIfAbsent(cell.rowNo(), key -> new LinkedHashMap<>())
+          .put(cell.fieldKey(), cell.rawValue());
+      if (cell.formulaFlag())
+        formulas.computeIfAbsent(cell.rowNo(), key -> new HashSet<>()).add(cell.fieldKey());
+    }
+    return rows.entrySet().stream()
+        .map(
+            row ->
+                new ImportWorkbook.InputRow(
+                    row.getKey(), row.getValue(), formulas.getOrDefault(row.getKey(), Set.of())))
+        .toList();
+  }
+
+  public void clearIssues(String id) {
+    db.update("DELETE FROM eam_import_issue WHERE batch_id=?", id);
+  }
+
+  public List<ImportBatch> expiredBatches(String object) {
+    return mapper.selectList(
+        new LambdaQueryWrapper<ImportBatch>()
+            .eq(ImportBatch::getObjectKey, object)
+            .isNull(ImportBatch::getPurgedAt)
+            .lt(ImportBatch::getExpiresAt, java.time.LocalDateTime.now()));
+  }
+
+  /** 清理只涉及已锁定批次的原始输入与错误；不删除正式标准或成功摘要。 */
+  public void purgeInputs(String id) {
+    db.update("DELETE FROM eam_import_cell WHERE batch_id=?", id);
+    db.update("DELETE FROM eam_import_issue WHERE batch_id=?", id);
   }
 }

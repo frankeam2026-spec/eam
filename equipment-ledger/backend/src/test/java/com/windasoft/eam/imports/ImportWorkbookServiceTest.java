@@ -15,6 +15,36 @@ class ImportWorkbookServiceTest {
   final ImportWorkbookService service = new ImportWorkbookService();
 
   @Test
+  void editedWorkbookKeepsTheNewValue() throws Exception {
+    var file = temp.resolve("edited.xlsx");
+    try (var out = Files.newOutputStream(file)) {
+      service.write(out, 1, List.of(new ImportColumn("code", "编号", true, "")), Map.of(),
+          List.of(new ImportWorkbook.InputRow(3, Map.of("code", "OLD"), Set.of())), List.of());
+    }
+    byte[] edited;
+    try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(file.toFile())) {
+      var row = workbook.getSheetAt(0).getRow(2);
+      row.removeCell(row.getCell(0)); row.createCell(0).setCellValue("NEW");
+      var output = new ByteArrayOutputStream(); workbook.write(output); edited = output.toByteArray();
+    }
+    Files.write(file, edited);
+    assertEquals("NEW", service.read(file).rows().getFirst().values().get("code"));
+  }
+
+  @Test
+  void businessProtocolsRoundTripAndRejectOtherTemplates() throws Exception {
+    var file = temp.resolve("standards.xlsx");
+    try (var out = Files.newOutputStream(file)) {
+      service.write(out, "eam-maintenance-standard-v1", 1,
+          List.of(new ImportColumn("code", "标准编号", true, "")), Map.of(),
+          List.of(new ImportWorkbook.InputRow(3, Map.of("code", "000012"), Set.of())), List.of());
+    }
+    assertEquals("000012", service.read(file, "eam-maintenance-standard-v1").rows().getFirst().values().get("code"));
+    assertThrows(IllegalArgumentException.class, () -> service.read(file));
+    assertThrows(IllegalArgumentException.class, () -> service.read(file, "another-business"));
+  }
+
+  @Test
   void roundTripKeepsIdentityRowNumbersAndLeadingZeroes() throws Exception {
     var file = temp.resolve("report.xlsx");
     var cols =

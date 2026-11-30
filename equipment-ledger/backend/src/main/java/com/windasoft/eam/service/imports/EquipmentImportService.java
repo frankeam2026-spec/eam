@@ -39,6 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class EquipmentImportService {
   private static final Logger log = LoggerFactory.getLogger(EquipmentImportService.class);
   private final ImportBatchRepository batches;
+  private final ImportPreviewService previews;
   private final EquipmentImportRepository repo;
   private final ImportWorkbookService excel;
   private final EquipmentImportValidation validation;
@@ -65,6 +66,7 @@ public class EquipmentImportService {
 
   public EquipmentImportService(
       ImportBatchRepository batches,
+      ImportPreviewService previews,
       EquipmentImportRepository repo,
       ImportWorkbookService excel,
       EquipmentImportValidation validation,
@@ -76,6 +78,7 @@ public class EquipmentImportService {
       PlatformTransactionManager manager,
       @Value("${eam.upload.directory}") String directory) {
     this.batches = batches;
+    this.previews = previews;
     this.repo = repo;
     this.excel = excel;
     this.validation = validation;
@@ -303,28 +306,10 @@ public class EquipmentImportService {
   /** 分页先定位批次行号，单元格和错误各读取一次，只装配当页数据。 */
   @Transactional(readOnly = true)
   public ImportPreview preview(String id, ListQuery query, boolean errorsOnly) {
-    var batch = owned(id);
-    var numbers = batches.rowNumbers(id, errorsOnly, query.page(), query.size());
-    var values = new HashMap<Integer, Map<String, String>>();
-    for (var cell : batches.cells(id, numbers)) {
-      values
-          .computeIfAbsent(cell.rowNo(), row -> new LinkedHashMap<>())
-          .put(cell.fieldKey(), cell.rawValue());
-    }
-    var issues =
-        batches.issues(id, numbers).stream().collect(Collectors.groupingBy(ImportIssue::row));
-    var rows =
-        numbers.stream()
-            .map(
-                row ->
-                    new ImportPreview.Row(
-                        row,
-                        values.getOrDefault(row, Map.of()),
-                        issues.getOrDefault(row, List.of())))
-            .toList();
-    long total = ((Number) batch.get(errorsOnly ? "error_rows" : "total_rows")).longValue();
-    return new ImportPreview(
-        rows, batches.columns(id), new PageResult.Page(query.page(), query.size(), total));
+    access(); UUID.fromString(id);
+    var batch = batches.owned(id, "equipment", auth.tenantId(), auth.userId(), false);
+    long total = errorsOnly ? batch.getErrorRows() : batch.getTotalRows();
+    return previews.preview(id, query, errorsOnly, total);
   }
 
   public PageResult<ImportResultRow> results(String id, ListQuery query) {

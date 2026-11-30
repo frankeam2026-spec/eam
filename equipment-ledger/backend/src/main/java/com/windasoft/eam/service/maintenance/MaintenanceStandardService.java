@@ -60,6 +60,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 标准的授权、项目规则及完整保存事务；各关系表分别交给所属仓储，读取复用原关系投影。 */
@@ -158,6 +159,20 @@ public class MaintenanceStandardService {
   /** 先锁定原标准并复核原/目标范围，分类共享锁与项目类型锁沿用原顺序；所有替换在同一事务中完成。 */
   @Transactional
   public MaintenanceStandardView save(Long id, MaintenanceStandardRequest request) {
+    return process(id, request, false);
+  }
+
+  /**
+   * 导入预检复用保存前规则；在编号分配和首个业务写入之前返回，不通过保存后回滚模拟校验。 预检暂挂批次事务，避免关联读取Service的预期校验失败污染批次事务；预检不承诺锁定结果，
+   * 确认保存仍在原事务中加锁、重检并执行默认回滚。
+   */
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  public void validateCreate(MaintenanceStandardRequest request) {
+    process(null, request, true);
+  }
+
+  private MaintenanceStandardView process(
+      Long id, MaintenanceStandardRequest request, boolean checkOnly) {
     long tenant = auth.tenantId();
     var action = id == null ? PermissionAction.CREATE : PermissionAction.EDIT;
     permissions.require(PermissionService.maintenanceMenu(KIND), action);
@@ -323,6 +338,12 @@ public class MaintenanceStandardService {
         deny();
       }
     }
+    for (var ids : List.of(values(request.owners()), values(request.reviewers()))) {
+      require(
+          ids.stream().allMatch(user -> user != null && user > 0),
+          MessageContext.text("server.maintenance.message0013"));
+    }
+    if (checkOnly) return null;
     String code = text(request.code());
     if (code.isEmpty()) {
       code = numbers.next(tenant, "MS");

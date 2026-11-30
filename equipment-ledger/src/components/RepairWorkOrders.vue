@@ -265,6 +265,7 @@ function openCreate() {
     department: '',
     faultType: '',
     faultTypeId: '',
+    equipmentStatus: '',
     severity: '',
     description: '',
     reporter: props.currentUser,
@@ -313,7 +314,7 @@ async function save() {
   if (
     !f.equipmentCode ||
     !f.equipmentName ||
-    !f.faultTypeId ||
+    !['带病运行', '故障'].includes(f.equipmentStatus || '') ||
     !f.severity ||
     !f.reporter ||
     !f.description.trim()
@@ -632,6 +633,13 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                 link
                 >{{ row.orderNo }}</ElButton
               ><ElButton
+                v-else-if="col.key === 'equipmentCode' && row.equipmentId"
+                class="repair-link"
+                type="primary"
+                link
+                @click.stop="router.push({ name: 'equipment-history', params: { id: row.equipmentId } })"
+                >{{ row.equipmentCode }}</ElButton
+              ><ElButton
                 v-else-if="col.key === 'equipmentName'"
                 class="repair-text-link"
                 type="primary"
@@ -728,43 +736,18 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
             <section class="repair-form-group">
               <h3>{{ tr('ui.equipment.text1058') }}</h3>
               <div class="repair-form-grid">
+                <label class="repair-span-2"><span>{{ tr('ui.equipment.text0772') }}<i>*</i></span>
+                  <DialogChoiceInput :model-value="active.equipmentCode ? `${active.equipmentName}(${active.equipmentCode})` : ''" :placeholder="tr('ui.equipment.text1059')" :title="tr('ui.equipment.text0220')" @open="equipmentPickerOpen = true" /></label>
                 <label><span>{{ tr('ui.equipment.text1045') }}</span><ElInput v-model="active.reporter" readonly /></label>
-                <label
-                  ><span>{{ tr('ui.equipment.text0078') }}<i>*</i></span>
-                  <ElInput v-if="detailMode" :model-value="active.equipmentCode" readonly />
-                  <DialogChoiceInput
-                    v-else
-                    :model-value="active.equipmentCode"
-                    :placeholder="tr('ui.equipment.text1059')"
-                    :title="tr('ui.equipment.text0220')"
-                    @open="equipmentPickerOpen = true" /></label
-                ><label
-                  ><span>{{ tr('ui.equipment.text0081') }}<i>*</i></span
-                  ><ElInput
-                    :model-value="active.equipmentName"
-                    readonly
-                    :placeholder="tr('ui.equipment.text1060')" /></label
-                ><label
-                  ><span>{{ tr('ui.equipment.text0098') }}</span
-                  ><DepartmentText :value="active.department" /></label
-                ><label
-                  ><span>{{ tr('ui.equipment.text1040') }}<i>*</i></span
-                  ><TreeSelect
-                    v-if="!detailMode"
-                    v-model="active.faultTypeId"
-                    :nodes="faultTypeNodes.map((x) => ({ ...x, value: x.id }))"
-                    :placeholder="tr('ui.equipment.text1061')" /><ElInput
-                    v-else
-                    v-model="active.faultType"
-                    readonly /></label
-                ><label
-                  ><span>{{ tr('ui.equipment.text0221') }}<i>*</i></span
-                  ><ElSelect v-model="active.severity" :disabled="detailMode" required
-                    ><ElOption value="" disabled :label="tr('ui.equipment.text1062')" /><ElOption
-                      :value="'一般'"
-                      :label="tr('ui.equipment.text1063')" /><ElOption :value="'紧急'" :label="tr('ui.equipment.text1064')" /><ElOption
-                      :value="'特急'"
-                      :label="tr('ui.equipment.text1065')" /></ElSelect></label
+                <label><span>{{ tr('ui.equipment.text0098') }}</span><DepartmentText :value="active.department" /></label>
+                <label><span>{{ tr('ui.equipment.text0221') }}<i>*</i></span>
+                  <ElSelect v-model="active.severity" :disabled="detailMode" :placeholder="tr('ui.equipment.text1062')">
+                    <ElOption v-for="level in ['一般', '紧急', '特急']" :key="level" :value="level" :label="enumLabel('severity', level)" />
+                  </ElSelect></label>
+                <label><span>{{ tr('ui.equipment.text0111') }}<i>*</i></span>
+                  <ElSelect v-model="active.equipmentStatus" :disabled="detailMode" :placeholder="tr('ui.validation.message8')">
+                    <ElOption v-for="state in ['带病运行', '故障']" :key="state" :value="state" :label="enumLabel('state', state)" />
+                  </ElSelect></label
                 ><label v-if="!isNew"
                   ><span>{{ tr('ui.equipment.text1046') }}</span
                   ><ElInput
@@ -1111,7 +1094,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
   cursor: pointer;
 }
 .repair-form-body {
-  padding: 10px 12px 18px;
+  padding: 8px;
   overflow: auto;
   flex: 1;
 }

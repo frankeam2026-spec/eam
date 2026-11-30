@@ -352,8 +352,8 @@ public class PermissionService {
 
   public static String maintenanceMenu(String kind) {
     return switch (kind) {
-      case "types" -> "maintenanceType";
-      case "standards" -> "maintenanceStandard";
+      // 保养类型与标准共用菜单动作授权；类型仍为租户共享定义，不借此扩大其他模块权限。
+      case "types", "standards" -> "maintenanceStandard";
       case "plans" -> "maintenancePlan";
       case "tasks" -> "maintenanceTask";
       default -> throw new LocalizedArgumentException("server.system.message0045");

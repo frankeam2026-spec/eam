@@ -15,6 +15,7 @@ import com.windasoft.eam.dto.equipment.EquipmentRepairHistory.Bucket;
 import com.windasoft.eam.dto.repair.RepairListRow;
 import com.windasoft.eam.dto.system.PermissionScope;
 import com.windasoft.eam.entity.repair.RepairOrder;
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,7 +89,7 @@ public class RepairQueryRepository {
     var rows = equipmentArchive(scope).lambda()
         .select(RepairOrder::getId, RepairOrder::getOrderNo, RepairOrder::getReportedAt,
             RepairOrder::getDescription, RepairOrder::getAssignee, RepairOrder::getStatus,
-            RepairOrder::getRepairAction)
+            RepairOrder::getRepairAction, RepairOrder::getReporter, RepairOrder::getCompletedAt)
         .orderByDesc(RepairOrder::getReportedAt, RepairOrder::getId);
     return mapper.selectPage(new Page<>(page, size), rows);
   }
@@ -96,12 +97,9 @@ public class RepairQueryRepository {
   /** 用稳定字典ID合并改名记录，缺填与无法归类的历史文本各自成组。 */
   public List<Bucket> equipmentFaultDistribution(EquipmentArchiveScope scope, boolean causes) {
     var query = equipmentArchive(scope);
-    if (causes) {
-      query.lambda().eq(RepairOrder::getStatus, RepairOrderStatus.COMPLETED.code())
-          .isNotNull(RepairOrder::getAcceptedAt);
-    } else {
-      query.lambda().notIn(RepairOrder::getStatus, RepairOrderStatus.CANCELLED.code(), "已取消");
-    }
+    // 类型与原因统一按当前已完成、待验收统计；待验收尚无验收时间，不以accepted_at限制样本。
+    query.lambda().in(RepairOrder::getStatus,
+        RepairOrderStatus.COMPLETED.code(), RepairOrderStatus.PENDING_ACCEPTANCE.code());
     String field = causes ? "fault_cause" : "fault_type";
     String id = field + "_id";
     String key = "COALESCE(CAST(" + id + " AS CHAR), CASE WHEN NULLIF(TRIM("
@@ -114,6 +112,21 @@ public class RepairQueryRepository {
         row.get("bucket_key").toString(),
         Objects.toString(row.get("bucket_label"), ""),
         ((Number) row.get("bucket_count")).longValue())).toList();
+  }
+
+  /** 数据库聚合投影，单位为秒；仅在仓储映射边界内使用。 */
+  public record ReliabilityTotals(BigDecimal repairSeconds, long repairSamples,
+      BigDecimal intervalSeconds, long intervalSamples) {}
+
+  /**
+   * 指标与明细复用租户、设备、权限及报修日期范围；不从当前页拼接统计。
+   * 窗口排序要求数据库计算相邻报修，因此采用专用聚合SQL；撤销单不作为故障样本。
+   */
+  public ReliabilityTotals equipmentReliability(EquipmentArchiveScope scope) {
+    var query = equipmentArchive(scope);
+    query.lambda().notIn(RepairOrder::getStatus, RepairOrderStatus.CANCELLED.code(), "已取消");
+    return mapper.selectEquipmentReliability(query,
+        RepairOrderStatus.PENDING_ACCEPTANCE.code(), RepairOrderStatus.COMPLETED.code());
   }
 
   private QueryWrapper<RepairOrder> equipmentArchive(EquipmentArchiveScope scope) {

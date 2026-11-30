@@ -132,6 +132,7 @@ class MaintenanceReferenceMySqlIT {
   private static final String FOREIGN_FILE = "99111262-0000-0000-0000-000000000003";
   private static final List<String> TABLES =
       List.of(
+          "eam_import_batch",
           "eam_notify_message",
           "eam_maintenance_inbox",
           "eam_maintenance_event",
@@ -189,6 +190,10 @@ class MaintenanceReferenceMySqlIT {
   @Autowired MaintenanceTypeService typeService;
   @Autowired MaintenanceController maintenanceController;
   @Autowired MaintenanceStandardService standardService;
+  @Autowired MaintenanceStandardExcelService standardExcel;
+  @Autowired MaintenanceStandardImportService standardImports;
+  @Autowired com.windasoft.eam.repository.imports.ImportBatchRepository importBatches;
+  @Autowired com.windasoft.eam.service.imports.EquipmentImportService equipmentImports;
   @Autowired MaintenancePlanService planService;
   @Autowired NotificationPolicyService reminderPolicies;
   @Autowired MaintenanceViewAssembler viewAssembler;
@@ -1142,6 +1147,205 @@ class MaintenanceReferenceMySqlIT {
     when(auth.tenantId()).thenReturn(TENANT);
     typeService.delete(Long.parseLong(created.id()));
     assertEquals(0L, count("eam_maintenance_type"));
+  }
+
+  @Test
+  void sharedImportBatchesSeparateValidationConfirmationObjectsAndRetries() throws Exception {
+    stocks(); db.update("UPDATE eam_org_unit SET name='Excel部门' WHERE tenant_id=? AND id=?", TENANT, ORG);
+    definitionStorage.insert(TYPE, TENANT, "types", "EXCEL-TYPE", "类型", ORG, USER, "{}");
+    var source = standardService.save(null, json.convertValue(spareStandard(9007199254741661L), MaintenanceStandardRequest.class));
+    var output = new java.io.ByteArrayOutputStream(); standardExcel.export(ListQuery.from(Map.of("q", source.code())), output);
+    long before = count("eam_maintenance_standard");
+    var mvc = MockMvcBuilders.standaloneSetup(new com.windasoft.eam.controller.maintenance.MaintenanceStandardImportController(standardImports)).setControllerAdvice(new ApiExceptionHandler()).build();
+    var uploadResponse = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/v1/maintenance/standards/import-batches").file(standardExcelFile(output.toByteArray(), "BATCH-COPY", true, false))).andExpect(status().isOk()).andReturn().getResponse();
+    var ready = json.readValue(uploadResponse.getContentAsByteArray(), com.windasoft.eam.dto.imports.ImportBatchView.class);
+    ContractTypes.assertExplicit(com.windasoft.eam.controller.maintenance.MaintenanceStandardImportController.Confirm.class);
+    for (String invalidVersion : List.of("0.5", "true", "null")) {
+      mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/maintenance/standards/import-batches/"+ready.id()+"/confirm").contentType("application/json").content("{\"rowVersion\":"+invalidVersion+",\"idempotencyKey\":\""+java.util.UUID.randomUUID()+"\"}")).andExpect(status().isBadRequest());
+    }
+    assertEquals("READY", ready.state()); assertEquals(2, ready.totalRows()); assertEquals(1, ready.recordCount());
+    assertEquals(before, count("eam_maintenance_standard"), "预检不可写入正式标准");
+    var preview = standardImports.preview(ready.id(), ListQuery.from(Map.of("page","1","size","1")), false);
+    assertEquals(1, preview.data().size()); assertEquals(2, preview.page().total());
+    assertThrows(IllegalArgumentException.class, () -> equipmentImports.state(ready.id()));
+    String equipmentBatch = java.util.UUID.randomUUID().toString();
+    importBatches.create(equipmentBatch, TENANT, USER, "equipment.xlsx", 1, "abc");
+    importBatches.columns(equipmentBatch, List.of(new com.windasoft.eam.dto.imports.ImportColumn("name","设备名称",true,"")));
+    importBatches.saveCells(equipmentBatch, List.of(new com.windasoft.eam.dto.imports.ImportWorkbook.InputRow(3, Map.of("name","设备预览"), Set.of())));
+    importBatches.validated(equipmentBatch,0,1,1,List.of());
+    var equipmentPreview = equipmentImports.preview(equipmentBatch,ListQuery.from(Map.of()),false);
+    assertEquals("设备预览",equipmentPreview.data().getFirst().values().get("name"));
+    assertEquals(1,equipmentPreview.page().total());
+    db.update("UPDATE eam_import_batch SET state='VALIDATING' WHERE id=?", equipmentBatch);
+    assertThrows(IllegalArgumentException.class, () -> standardImports.state(equipmentBatch));
+    db.update("UPDATE eam_import_batch SET state='VALIDATING' WHERE id=?", ready.id());
+    importBatches.recover();
+    assertEquals("VALIDATING", standardImports.state(ready.id()).state(), "设备恢复不得处理标准批次");
+    db.update("UPDATE eam_import_batch SET state='READY' WHERE id=?", ready.id());
+    when(auth.userId()).thenReturn(USER+1);
+    assertThrows(IllegalArgumentException.class, () -> standardImports.state(ready.id()));
+    when(auth.userId()).thenReturn(USER);
+    when(auth.tenantId()).thenReturn(TENANT+1);
+    assertThrows(IllegalArgumentException.class, () -> standardImports.state(ready.id()));
+    when(auth.tenantId()).thenReturn(TENANT);
+    // 人为制造关系写入失败：正式主体、关系和成功批次必须一起回滚，随后仍能重试。
+    org.mockito.Mockito.doThrow(new IllegalStateException("isolated write failure")).when(standardSpares).insertAll(any());
+    String key = java.util.UUID.randomUUID().toString();
+    assertThrows(IllegalStateException.class, () -> standardImports.confirm(ready.id(), ready.rowVersion(), key));
+    assertEquals(before, count("eam_maintenance_standard")); assertEquals("READY", standardImports.state(ready.id()).state());
+    org.mockito.Mockito.doCallRealMethod().when(standardSpares).insertAll(any());
+    var done = standardImports.confirm(ready.id(), ready.rowVersion(), key);
+    assertEquals("SUCCEEDED", done.state()); assertEquals(1, done.successRows()); assertEquals(before+1,count("eam_maintenance_standard"));
+    standardImports.confirm(ready.id(), ready.rowVersion(), key); assertEquals(before+1,count("eam_maintenance_standard"));
+    assertEquals(409,assertThrows(ResponseStatusException.class, () -> standardImports.confirm(ready.id(), ready.rowVersion(), java.util.UUID.randomUUID().toString())).getStatusCode().value());
+    var invalid = standardImports.upload(standardExcelFile(output.toByteArray(), "BATCH-COPY", true, false));
+    assertEquals("INVALID",invalid.state()); assertEquals(2,invalid.errorRows()); assertEquals(0,invalid.validRows());
+    var report = new java.io.ByteArrayOutputStream(); standardImports.report(invalid.id(), report); assertTrue(report.size()>0);
+    var changed = standardImports.upload(standardExcelFile(output.toByteArray(), "BATCH-CHANGED", false, false));
+    var all = new PermissionScope(true, null, Set.of(), false); var none = new PermissionScope(false, null, Set.of(), false);
+    when(permissions.maintenance("standards",PermissionAction.CREATE)).thenReturn(none);
+    assertEquals("INVALID",standardImports.confirm(changed.id(),changed.rowVersion(),java.util.UUID.randomUUID().toString()).state());
+    assertEquals(before+1,count("eam_maintenance_standard"));
+    when(permissions.maintenance("standards",PermissionAction.CREATE)).thenReturn(all);
+    db.update("UPDATE eam_import_batch SET expires_at=DATE_SUB(NOW(),INTERVAL 1 DAY) WHERE id=?", ready.id());
+    standardImports.cleanup(); assertEquals("SUCCEEDED",standardImports.state(ready.id()).state());
+    assertEquals(0,importBatches.inputs(ready.id()).size()); assertEquals(before+1,count("eam_maintenance_standard"));
+    assertThrows(IllegalArgumentException.class,()->standardImports.report(ready.id(), new java.io.ByteArrayOutputStream()));
+    assertEquals("FAILED", equipmentImports.state(equipmentBatch).state(), "标准清理不能修改设备批次");
+  }
+
+  @Test
+  void standardExcelRoundTripRollbackScopesAndTemplateIsolation() throws Exception {
+    ContractTypes.assertExplicit(com.windasoft.eam.dto.maintenance.MaintenanceStandardImportResult.class);
+    stocks();
+    db.update("UPDATE eam_org_unit SET name='Excel部门' WHERE tenant_id=? AND id=?", TENANT, ORG);
+    definitionStorage.insert(TYPE, TENANT, "types", "EXCEL-TYPE", "类型", ORG, USER, "{}");
+    db.update("INSERT INTO eam_equipment(id,tenant_id,equipment_code,name,category,company,department) VALUES(?,?,?,'Excel设备','','','')", EQUIPMENT, TENANT, "EXCEL-EQ");
+    db.update("INSERT INTO eam_base_item(id,tenant_id,item_type,code,name,status) VALUES(?,?,'CATEGORY','EXCEL-CATEGORY','Excel分类',1)", TYPE + 20, TENANT);
+    db.update("INSERT INTO eam_equipment(id,tenant_id,equipment_code,name,category,company,department) VALUES(?,?,?,'第二设备','','','')", EQUIPMENT+1, TENANT, "EXCEL-EQ2");
+    var raw = spareStandard(9007199254741661L);
+    raw.put("departmentId", Long.toString(ORG + 1));
+    raw.put("equipmentIds", List.of(Long.toString(EQUIPMENT),Long.toString(EQUIPMENT+1)));
+    raw.put("categoryIds", List.of(Long.toString(TYPE + 20)));
+    raw.put("owners", List.of(Long.toString(USER)));
+    var originalItem = (Map<String, Object>) ((List<?>) raw.get("items")).getFirst();
+    originalItem.put("references", attachment(PDF));
+    originalItem.put("valueType", "选项");
+    originalItem.put("options", List.of("正常", "异常,需处理", "包含\n换行", "含；分号", "带\"引号\""));
+    originalItem.put("normalOptions", List.of("正常", "含；分号"));
+    var source = standardService.save(null, json.convertValue(raw, MaintenanceStandardRequest.class));
+    var template = new java.io.ByteArrayOutputStream(); standardExcel.template(template);
+    try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(template.toByteArray()))) {
+      assertEquals("保养标准及项目", workbook.getSheetAt(0).getSheetName());
+      assertTrue(workbook.getSheetAt(0).getRow(0).getCell(0).getStringCellValue().startsWith("eam-maintenance-standard-v1|1|"));
+      assertFalse(workbook.getSheetAt(1).getRow(0).getCell(0).getStringCellValue().contains("10000"));
+    }
+    var output = new java.io.ByteArrayOutputStream();
+    standardExcel.export(ListQuery.from(Map.of("q", source.code())), output);
+    var bytes = output.toByteArray();
+    try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
+      assertTrue(workbook.getSheetAt(0).isColumnHidden(19));
+      assertTrue(workbook.getSheetAt(0).isColumnHidden(20));
+      assertTrue(workbook.getSheetAt(0).isColumnHidden(21));
+      assertEquals("EXCEL-EQ；EXCEL-EQ2", workbook.getSheetAt(0).getRow(2).getCell(5).getStringCellValue());
+      assertFalse(workbook.getSheetAt(0).getRow(2).getCell(12).getStringCellValue().startsWith("["));
+      assertEquals("Excel部门/归属组织", workbook.getSheetAt(0).getRow(2).getCell(2).getStringCellValue(), "导出路径不附加空格");
+    }
+    // Excel内容实际往返：多行合并为一份标准，保留备件、附件、精度和设备关联。
+    var uploaded = standardExcel.upload(standardExcelFile(bytes, "EXCEL-COPY", true, false));
+    assertEquals(1, uploaded.standardCount());
+    assertEquals(2, uploaded.itemCount());
+    var copied = standardService.all("[]").stream().filter(row -> row.detail().code().equals("EXCEL-COPY")).findFirst().orElseThrow();
+    var detail = standardService.get(Long.parseLong(copied.id()));
+    assertEquals(source.equipmentIds(), detail.equipmentIds());
+    assertEquals(source.categoryIds(), detail.categoryIds());
+    assertEquals(source.owners(), detail.owners());
+    assertEquals(source.items().getFirst().spareRequirements(), detail.items().getFirst().spareRequirements());
+    assertEquals(source.items().getFirst().references(), detail.items().getFirst().references());
+    assertEquals(source.items().getFirst().options(), detail.items().getFirst().options());
+    assertEquals(source.items().getFirst().normalOptions(), detail.items().getFirst().normalOptions());
+    // 旧数组文件继续兼容，客户不需要重做已有文件。
+    try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(standardExcelFile(bytes,"EXCEL-LEGACY",false,false).getBytes()))) {
+      var row = workbook.getSheetAt(0).getRow(2);
+      for (var entry : Map.of(5,json.writeValueAsString(List.of("EXCEL-EQ","EXCEL-EQ2")),12,json.writeValueAsString(source.items().getFirst().options()),13,json.writeValueAsString(source.items().getFirst().normalOptions())).entrySet()) {
+        row.removeCell(row.getCell(entry.getKey())); row.createCell(entry.getKey()).setCellValue(entry.getValue());
+      }
+      var legacy = new java.io.ByteArrayOutputStream(); workbook.write(legacy);
+      assertEquals(1,standardExcel.upload(new org.springframework.mock.web.MockMultipartFile("file","legacy.xlsx","application/octet-stream",legacy.toByteArray())).standardCount());
+    }
+    assertEquals(2, detail.items().size());
+    assertThrows(IllegalArgumentException.class, () -> standardExcel.upload(standardExcelFile(bytes, "EXCEL-COPY", false, false)));
+    long before = count("eam_maintenance_standard");
+    // 第一份标准已调用真实保存后，第二份标准的选项规则失败：事务必须撤回第一份的主体和全部关系。
+    assertThrows(IllegalArgumentException.class, () -> standardExcel.upload(standardExcelFile(bytes, "EXCEL-ROLLBACK", true, true)));
+    assertEquals(before, count("eam_maintenance_standard"));
+    assertEquals(0L, db.queryForObject("SELECT COUNT(*) FROM eam_maintenance_standard WHERE tenant_id=? AND code LIKE 'EXCEL-ROLLBACK%'", Long.class, TENANT));
+    var none = new PermissionScope(false, null, Set.of(), false);
+    when(permissions.maintenance("standards", PermissionAction.CREATE)).thenReturn(none);
+    assertThrows(IllegalArgumentException.class, () -> standardExcel.upload(standardExcelFile(bytes, "EXCEL-DENIED", false, false)));
+    assertEquals(before, count("eam_maintenance_standard"));
+    when(permissions.maintenance("standards", PermissionAction.VIEW)).thenReturn(none);
+    var hidden = new java.io.ByteArrayOutputStream();
+    standardExcel.export(ListQuery.from(Map.of()), hidden);
+    try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(hidden.toByteArray()))) {
+      assertEquals(1, workbook.getSheetAt(0).getLastRowNum(), "查看范围为空时导出也只能有表头");
+    }
+    when(permissions.maintenance("standards", PermissionAction.VIEW)).thenReturn(new PermissionScope(true, null, Set.of(), false));
+    when(auth.tenantId()).thenReturn(TENANT + 1);
+    assertThrows(IllegalArgumentException.class, () -> standardExcel.upload(standardExcelFile(bytes, "EXCEL-FOREIGN", false, false)));
+    when(auth.tenantId()).thenReturn(TENANT);
+    try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
+      var row = workbook.getSheetAt(0).getRow(2); row.removeCell(row.getCell(8)); row.createCell(8).setCellFormula("1+2");
+      var formula = new java.io.ByteArrayOutputStream(); workbook.write(formula);
+      assertTrue(assertThrows(IllegalArgumentException.class, () -> standardExcel.upload(new org.springframework.mock.web.MockMultipartFile("file", "formula.xlsx", "application/octet-stream", formula.toByteArray()))).getMessage().contains("公式"));
+    }
+    // 严格协议拒绝误上传设备台账模板，不执行任何写入。
+    try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
+      var identity = workbook.getSheetAt(0).getRow(0);
+      identity.removeCell(identity.getCell(0)); identity.createCell(0).setCellValue("eam-equipment-v1|1|code");
+      var bad = new java.io.ByteArrayOutputStream(); workbook.write(bad);
+      assertThrows(IllegalArgumentException.class, () -> standardExcel.upload(new org.springframework.mock.web.MockMultipartFile("file", "bad.xlsx", "application/octet-stream", bad.toByteArray())));
+    }
+    assertEquals(before, count("eam_maintenance_standard"));
+    verify(permissions, org.mockito.Mockito.never()).require("maintenanceStandard", PermissionAction.IMPORT);
+    verify(permissions, org.mockito.Mockito.never()).maintenance("standards", PermissionAction.IMPORT);
+  }
+
+  private org.springframework.mock.web.MockMultipartFile standardExcelFile(byte[] bytes, String code, boolean second, boolean fail) throws Exception {
+    try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
+      var sheet = workbook.getSheetAt(0); var keys = new java.util.HashMap<String, Integer>();
+      for (var cell : sheet.getRow(0)) {
+        String key = cell.getStringCellValue();
+        keys.put(key.contains("|") ? key.substring(key.lastIndexOf('|') + 1) : key, cell.getColumnIndex());
+      }
+      var row = sheet.getRow(2);
+      // 同一标准的一行使用旧模板带空格路径，另一行使用无空格路径，均应解析为同一部门。
+      String spacedDepartment = row.getCell(keys.get("department")).getStringCellValue().replace("/", " / ");
+      row.removeCell(row.getCell(keys.get("department"))); row.createCell(keys.get("department")).setCellValue(spacedDepartment);
+      row.removeCell(row.getCell(keys.get("code"))); row.createCell(keys.get("code")).setCellValue(code);
+      if (second) {
+        var next = sheet.createRow(3);
+        for (var cell : row) next.createCell(cell.getColumnIndex()).setCellValue(cell.getStringCellValue());
+        next.getCell(keys.get("department")).setCellValue(spacedDepartment.replace(" / ", "/"));
+        next.getCell(keys.get("itemName")).setCellValue("第二项目");
+        next.getCell(keys.get("itemCode")).setCellValue("EXCEL-ITEM-2");
+        if (fail) {
+          next.getCell(keys.get("code")).setCellValue(code + "-FAIL");
+          next.getCell(keys.get("valueType")).setCellValue("选项");
+          next.getCell(keys.get("options")).setCellValue("[]");
+          next.getCell(keys.get("normalOptions")).setCellValue("[]");
+        }
+      }
+      var output = new java.io.ByteArrayOutputStream(); workbook.write(output);
+      var temporary = java.nio.file.Files.createTempFile("excel-test", ".xlsx");
+      try {
+        java.nio.file.Files.write(temporary, output.toByteArray());
+        var parsed = new com.windasoft.eam.service.imports.ImportWorkbookService().read(temporary, "eam-maintenance-standard-v1");
+        assertEquals(code, parsed.rows().getFirst().values().get("code"));
+        if (second && !fail) assertEquals(code, parsed.rows().get(1).values().get("code"));
+      } finally { java.nio.file.Files.deleteIfExists(temporary); }
+      return new org.springframework.mock.web.MockMultipartFile("file", "standard.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", output.toByteArray());
+    }
   }
 
   @Test

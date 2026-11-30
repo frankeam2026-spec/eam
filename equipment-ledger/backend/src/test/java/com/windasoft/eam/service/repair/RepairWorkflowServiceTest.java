@@ -37,11 +37,13 @@ class RepairWorkflowServiceTest {
   PermissionService permissions;
   RepairWorkflowService service;
   RepairOrder row;
+  com.windasoft.eam.repository.equipment.EquipmentWriteRepository equipmentWrites;
   ObjectMapper json = new ObjectMapper();
 
   @BeforeEach
   void setUp() {
     orderRows = mock(RepairOrderRepository.class);
+    equipmentWrites = mock(com.windasoft.eam.repository.equipment.EquipmentWriteRepository.class);
     candidates = mock(RepairCandidateRepository.class);
     inboxes = mock(RepairInboxRepository.class);
     permissions = mock(PermissionService.class);
@@ -74,7 +76,8 @@ class RepairWorkflowServiceTest {
             mock(RepairRelationsService.class),
             mock(RepairAttachmentAccessService.class),
             mock(RepairAccessService.class),
-            mock(RepairQueryService.class));
+            mock(RepairQueryService.class),
+            equipmentWrites);
     ReflectionTestUtils.setField(service, "experienceInventoryMutex", mock(InventoryMutex.class));
     ReflectionTestUtils.setField(service, "approvals", mock(RepairApprovalService.class));
     ReflectionTestUtils.setField(
@@ -185,4 +188,21 @@ class RepairWorkflowServiceTest {
         ResponseStatusException.class,
         () -> service.action(1L, 4, json.readTree("{\"action\":\"suspend\",\"reason\":\"等待配件\"}")));
   }
+  @Test
+  void acceptanceEquipmentVersionConflictStopsOrderAndTodoWrites() throws Exception {
+    row.setStatus("待验收");
+    row.setEquipmentId(9001L);
+    when(permissions.canAccept(any(), eq(row))).thenReturn(true);
+    var equipment = new com.windasoft.eam.entity.equipment.Equipment();
+    equipment.setId(9001L);
+    equipment.setRowVersion(8);
+    when(equipmentWrites.find(10001L, 9001L)).thenReturn(equipment);
+    when(equipmentWrites.updateRepairStatus(anyLong(), anyLong(), anyInt(), anyString(), anyLong())).thenReturn(0);
+    assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.action(1L, 4,
+        json.readTree("{\"action\":\"accept\",\"score\":5,\"comment\":\"通过\",\"equipmentStatus\":\"正常\"}")))
+        .getStatusCode().value());
+    verify(orderRows, never()).update(any(RepairOrder.class));
+    verify(inboxes, never()).closeTodos(anyLong(), anyLong());
+  }
+
 }

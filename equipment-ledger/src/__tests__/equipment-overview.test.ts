@@ -79,8 +79,14 @@ it('uses the shared picker to display, narrow and clear the repair date range', 
     page: { number: input.page, size: input.size, total: 40 },
     faultTypes: [],
     faultCauses: [],
+    reliability: input.range === 'CUSTOM'
+      ? { mttrHours: '1.20', mttrSamples: 5, mtbfHours: '2.50', mtbfSamples: 3 }
+      : { mttrHours: null, mttrSamples: 0, mtbfHours: null, mtbfSamples: 0 },
   }));
-  const wrapper = shallowMount(EquipmentRepairRecords, { props: { equipmentId: '9001', state } });
+  const wrapper = shallowMount(EquipmentRepairRecords, {
+    props: { equipmentId: '9001', state },
+    global: { stubs: { ElTooltip: { template: '<span><slot /></span>' } } },
+  });
   try {
     await flushPromises();
     const selector = wrapper.getComponent(AnalyticsPeriodSelect);
@@ -89,6 +95,9 @@ it('uses the shared picker to display, narrow and clear the repair date range', 
       preset: 'RECENT', from: '2025-11-27', to: '2026-11-27',
     });
     expect(query).toHaveBeenCalledWith('9001', state);
+    expect(wrapper.get('[data-metric=mttr] strong').text()).toBe('—');
+    expect(wrapper.get('[data-metric=mtbf] strong').text()).toBe('—');
+    expect(wrapper.get('.reliability-estimate').text()).toBe('估算');
 
     selector.vm.$emit('update:modelValue', { preset: 'custom', from: '2026-11-18', to: '' });
     await flushPromises();
@@ -100,6 +109,10 @@ it('uses the shared picker to display, narrow and clear the repair date range', 
       ...state, range: 'CUSTOM', start: '2026-11-18', end: '2026-11-20', page: 1,
     });
 
+    expect(wrapper.get('.repair-reliability').text()).toContain('1.20');
+    expect(wrapper.get('.repair-reliability').text()).toContain('2.50');
+    expect(wrapper.get('[data-metric=mttr] .reliability-samples').text()).toContain('5');
+
     selector.vm.$emit('update:modelValue', { preset: 'custom', from: '', to: '' });
     await flushPromises();
     expect(query).toHaveBeenLastCalledWith('9001', {
@@ -109,4 +122,42 @@ it('uses the shared picker to display, narrow and clear the repair date range', 
     wrapper.unmount();
     query.mockRestore();
   }
+});
+
+it('shows completed and awaiting acceptance scope for both fault distributions', async () => {
+  const state = archiveState().repair;
+  const query = vi.spyOn(api, 'equipmentRepairHistory').mockResolvedValue({
+    period: { range: 'RECENT', start: '2025-11-27', end: '2026-11-27', timeField: 'reportedAt' },
+    data: [], page: { number: 1, size: 20, total: 0 }, faultTypes: [], faultCauses: [],
+  });
+  const wrapper = shallowMount(EquipmentRepairRecords, { props: { equipmentId: '9001', state } });
+  try {
+    await flushPromises();
+    for (const key of ['types', 'causes']) {
+      expect(wrapper.get(`[data-distribution="${key}"] .fault-context`).text())
+        .toBe('仅统计已完成、待验收工单');
+    }
+  } finally { wrapper.unmount(); query.mockRestore(); }
+});
+
+it('renders fault causes as a rounded ring with matching legend counts', async () => {
+  const query = vi.spyOn(api, 'equipmentRepairHistory').mockResolvedValue({
+    period: { range: 'RECENT', start: '2025-11-27', end: '2026-11-27', timeField: 'reportedAt' },
+    data: [], page: { number: 1, size: 20, total: 3 }, faultTypes: [],
+    faultCauses: [{ key: '601', label: '磨损', count: 2 }, { key: '__empty__', label: '', count: 1 }],
+  });
+  const wrapper = shallowMount(EquipmentRepairRecords, { props: { equipmentId: '9001', state: archiveState().repair } });
+  try {
+    await flushPromises();
+    const panel = wrapper.get('[data-distribution="causes"]');
+    const option = panel.getComponent({ name: 'AnalyticsChart' }).props('option');
+    expect(option.series[0]).toMatchObject({
+      type: 'pie', radius: ['60%', '88%'], padAngle: 3, itemStyle: { borderRadius: 8 },
+    });
+    expect(option.series[0].data.map((row: { value: number }) => row.value)).toEqual([2, 1]);
+    expect(panel.findAll('.fault-swatch')).toHaveLength(2);
+    expect(panel.text()).toContain('66.7%');
+    expect(panel.text()).toContain('33.3%');
+    expect(panel.text()).toContain('未填写');
+  } finally { wrapper.unmount(); query.mockRestore(); }
 });

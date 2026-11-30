@@ -325,4 +325,29 @@ class PermissionServiceTest {
     assertTrue(s.matches(2L, 30L, null, 10L));
     assertFalse(s.matches(3L, 32L, null, 10L));
   }
+  @Test
+  void maintenanceTypesUseStandardActionsAndDoNotInheritRetiredTypeGrants() {
+    assignTwoRoles();
+    var standard = grant("[\"查看\"]", "[\"all\"]", "[]");
+    var oldType = grant("[\"查看\",\"新增\"]", "[\"all\"]", "[]");
+    when(grants.selectList(any())).thenAnswer(call -> {
+      var query = (com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?>) call.getArgument(0);
+      query.getSqlSegment();
+      return query.getParamNameValuePairs().containsValue("maintenanceStandard") ? List.of(standard)
+          : query.getParamNameValuePairs().containsValue("maintenanceType") ? List.of(oldType) : List.of();
+    });
+    assertEquals("maintenanceStandard", PermissionService.maintenanceMenu("types"));
+    assertTrue(service.allowed(PermissionService.maintenanceMenu("types"), PermissionAction.VIEW));
+    assertFalse(service.allowed(PermissionService.maintenanceMenu("types"), PermissionAction.CREATE));
+    assertEquals("maintenancePlan", PermissionService.maintenanceMenu("plans"));
+    assertEquals("maintenanceTask", PermissionService.maintenanceMenu("tasks"));
+    doAnswer(call -> {
+      var query = (com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?>) call.getArgument(0);
+      query.getSqlSegment();
+      return query.getParamNameValuePairs().containsValue("maintenanceType") ? List.of(oldType) : List.of();
+    }).when(grants).selectList(any());
+    assertThrows(ResponseStatusException.class,
+        () -> service.require(PermissionService.maintenanceMenu("types"), PermissionAction.VIEW));
+  }
+
 }

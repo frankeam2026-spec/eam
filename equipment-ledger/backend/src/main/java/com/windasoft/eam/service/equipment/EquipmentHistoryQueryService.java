@@ -1,6 +1,8 @@
 package com.windasoft.eam.service.equipment;
 
 import com.windasoft.eam.domain.system.PermissionAction;
+import com.windasoft.eam.domain.repair.RepairOrderStatus;
+import com.windasoft.eam.entity.repair.RepairOrder;
 import com.windasoft.eam.common.LocalizedArgumentException;
 import com.windasoft.eam.dto.common.PageResult.Page;
 import com.windasoft.eam.dto.equipment.EquipmentHistoryView;
@@ -16,6 +18,8 @@ import com.windasoft.eam.repository.repair.RepairQueryRepository;
 import com.windasoft.eam.repository.repair.RepairQueryRepository.EquipmentArchiveScope;
 import com.windasoft.eam.service.system.AuthContext;
 import com.windasoft.eam.service.system.PermissionService;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -132,9 +136,29 @@ public class EquipmentHistoryQueryService {
         row.getId().toString(), safe(row.getOrderNo()),
         row.getReportedAt() == null ? "" : row.getReportedAt().toString(),
         safe(row.getDescription()), safe(row.getAssignee()), safe(row.getStatus()),
-        safe(row.getRepairAction()))).toList();
+        safe(row.getRepairAction()), safe(row.getReporter()), resolvedAt(row))).toList();
+    var totals = repairs.equipmentReliability(scope);
+    var reliability = new EquipmentRepairHistory.Reliability(
+        averageHours(totals.repairSeconds(), totals.repairSamples()), totals.repairSamples(),
+        averageHours(totals.intervalSeconds(), totals.intervalSamples()), totals.intervalSamples());
     return new EquipmentRepairHistory(period, data, new Page(page, size, rows.getTotal()),
-        repairs.equipmentFaultDistribution(scope, false), repairs.equipmentFaultDistribution(scope, true));
+        repairs.equipmentFaultDistribution(scope, false), repairs.equipmentFaultDistribution(scope, true), reliability);
+  }
+
+  /** 与维修指标口径一致：打回后遗留的结束时间不代表当前已解决；历史缺失或倒置时点不补造。 */
+  private static String resolvedAt(RepairOrder row) {
+    if (!(RepairOrderStatus.PENDING_ACCEPTANCE.code().equals(row.getStatus())
+        || RepairOrderStatus.COMPLETED.code().equals(row.getStatus()))
+        || row.getCompletedAt() == null || row.getReportedAt() == null
+        || row.getCompletedAt().isBefore(row.getReportedAt())) return null;
+    return row.getCompletedAt().toString();
+  }
+
+  /** 报修至已解决及恢复至下次报修均按秒聚合后求平均，最后换算小时，避免逐单舍入误差。 */
+  private static String averageHours(BigDecimal seconds, long samples) {
+    if (samples == 0) return null;
+    return seconds.divide(BigDecimal.valueOf(samples).multiply(BigDecimal.valueOf(3600)),
+        2, RoundingMode.HALF_UP).toPlainString();
   }
 
   private static Map<String, Object> historyRow(EquipmentHistory event) {

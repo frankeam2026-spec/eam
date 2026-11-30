@@ -15,7 +15,7 @@ beforeEach(() => localStorage.clear());
 describe('repair list compatibility', () => {
   it('lets only eligible rows claim with their current version and refreshes the list', async () => {
     const mine = {
-      id: '42', orderNo: 'WX-42', rowVersion: 7, status: RepairOrderStatus.PENDING_CLAIM, canClaim: true,
+      id: '42', orderNo: 'WX-42', equipmentId: '9007199254740995', equipmentCode: 'EQ-42', rowVersion: 7, status: RepairOrderStatus.PENDING_CLAIM, canClaim: true,
     } as api.RepairRecord;
     const other = { ...mine, id: '43', orderNo: 'WX-43', canClaim: false };
     const claimed = { ...mine, status: RepairOrderStatus.PROCESSING, canClaim: false };
@@ -29,7 +29,7 @@ describe('repair list compatibility', () => {
     vi.spyOn(businessApi, 'runtime').mockResolvedValue({ configuration: { fields: [] }, version: 0 } as never);
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/repairs', name: 'repairs', component: RepairWorkOrders }],
+      routes: [{ path: '/repairs', name: 'repairs', component: RepairWorkOrders }, { path: '/equipment/:id/history', name: 'equipment-history', component: { template: '<div />' } }],
     });
     await router.push('/repairs');
     const wrapper = mount(RepairWorkOrders, {
@@ -50,6 +50,10 @@ describe('repair list compatibility', () => {
       expect(claim).toHaveBeenCalledExactlyOnceWith('42', 7, { action: 'claim' });
       expect(list).toHaveBeenCalledTimes(2);
       expect(wrapper.findAll('button').some((button) => button.text() === '接单')).toBe(false);
+      await wrapper.findAll('button').find((button) => button.text() === 'EQ-42')!.trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('equipment-history');
+      expect(router.currentRoute.value.params.id).toBe('9007199254740995');
     } finally {
       wrapper.unmount();
     }

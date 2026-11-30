@@ -20,6 +20,30 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class RepairInterfaceContractTest {
   @Test
+  void reportRequiresHealthStatusButNoLongerRequiresFaultType() throws Exception {
+    var service = mock(com.windasoft.eam.service.repair.RepairOrderService.class);
+    var mvc = MockMvcBuilders.standaloneSetup(
+        new RepairOrderController(service, null, null, null, null, null))
+        .setControllerAdvice(new ApiExceptionHandler()).build();
+    String base = "{\"equipmentCode\":\"EQ-1\",\"equipmentName\":\"泵\","
+        + "\"severity\":\"一般\",\"description\":\"异响\",\"reporter\":\"报修人\"";
+    for (String state : new String[] {"", "正常", "维修中"}) {
+      mvc.perform(post("/api/v1/repairs").contentType(MediaType.APPLICATION_JSON)
+          .content(base + ",\"equipmentStatus\":\"" + state + "\"}"))
+          .andExpect(status().isBadRequest());
+    }
+    mvc.perform(post("/api/v1/repairs").contentType(MediaType.APPLICATION_JSON)
+        .content(base + "}")).andExpect(status().isBadRequest());
+    verifyNoInteractions(service);
+    for (String state : new String[] {"带病运行", "故障"}) {
+      mvc.perform(post("/api/v1/repairs").contentType(MediaType.APPLICATION_JSON)
+          .content(base + ",\"equipmentStatus\":\"" + state + "\"}"))
+          .andExpect(status().isOk());
+    }
+    verify(service, times(2)).create(argThat(f -> f.faultTypeId() == null));
+  }
+
+  @Test
   void approvalVersionMustBePresentAndNonnegative() throws Exception {
     var approvals = mock(RepairApprovalService.class);
     var controller = new RepairOrderController(null, null, null, null, null, null);

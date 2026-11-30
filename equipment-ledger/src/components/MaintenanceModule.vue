@@ -54,6 +54,8 @@ import AppFormField from './common/AppFormField.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
+  ElTabs,
+  ElTabPane,
   ElButton,
   ElInput,
   ElInputNumber,
@@ -95,6 +97,8 @@ import { useConditionPopover } from '../composables/useConditionPopover';
 import AppliedFilterChips from './common/AppliedFilterChips.vue';
 import { matchesAdvanced, type FilterCondition, type FilterField } from '../query/advancedFilters';
 import MaintenanceAttachments from './common/MaintenanceAttachments.vue';
+import MaintenanceStandardImportDialog from './MaintenanceStandardImportDialog.vue';
+const standardImportOpen = ref(false);
 const route = useRoute(),
   router = useRouter(),
   auth = useAuthStore();
@@ -105,6 +109,12 @@ const tabs = [
   { key: 'types', get label() { return tr('ui.equipment.text0008'); } },
 ] as const;
 const kind = computed(() => String(route.params.kind || 'tasks') as MaintenanceKind);
+const definitionTabs = computed(() => tabs.filter(tab => ['types', 'standards'].includes(tab.key)));
+function switchDefinitionTab(value: string | number) {
+  if ((value !== 'types' && value !== 'standards') || value === kind.value
+      || !auth.can(maintenanceMenu(value), PermissionAction.VIEW)) return;
+  void router.push({ name: 'maintenance', params: { kind: value } });
+}
 const editing = computed(
   () => route.name === 'maintenance-new' || route.name === 'maintenance-edit',
 );
@@ -173,8 +183,7 @@ const needsAcceptance = computed({
 const typeDialog = ref(false),
   equipmentDialog = ref(false),
   pickSearch = ref(''),
-  picked = ref<string[]>([]),
-  category = ref('');
+  picked = ref<string[]>([]);
 const selectedItems = ref<string[]>([]);
 type ItemBatchAction = 'type' | 'options' | 'normalOptions';
 const itemBatchOpen = ref(false),
@@ -250,14 +259,6 @@ const orgNodes = computed(() =>
     id: x.id,
     name: x.name,
     parentId: x.parentId || '',
-    value: x.id,
-  })),
-);
-const categoryNodes = computed(() =>
-  choices.value.categories.map((x) => ({
-    id: x.id,
-    name: x.name,
-    parentId: x.parentId === '0' ? '' : x.parentId || '',
     value: x.id,
   })),
 );
@@ -388,6 +389,9 @@ watch(organizationFilter, () => {
 });
 watch(kind, () => {
   organizationFilter.value = '';
+  definitions.value = [];
+  remoteTotal.value = 0;
+  serverList.invalidate();
 });
 const filtered = computed(() => {
   const rows: Array<MaintenanceDefinition | MaintenanceTask> =
@@ -517,7 +521,7 @@ async function load() {
       : emptyDefinition();
     const [c, t, selected] = await Promise.all([
       maintenanceApi.choices(true),
-      kind.value === 'tasks' || !auth.can('maintenanceType')
+      kind.value === 'tasks' || !auth.can(maintenanceMenu('types'))
         ? Promise.resolve({ data: [] as MaintenanceDefinition[] })
         : maintenanceApi.list('types'),
       resolvePlanning<MaintenanceDefinition>('maintenance', loaded),
@@ -1084,7 +1088,7 @@ async function exportRows() {
       const url = URL.createObjectURL(blob),
         link = document.createElement('a');
       link.href = url;
-      link.download = title.value + '.csv';
+      link.download = title.value + (kind.value === 'standards' ? '.xlsx' : '.csv');
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -1271,6 +1275,10 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
 </script>
 <template>
   <section class="content maintenance-page">
+    <ElTabs v-if="!editing && ['types', 'standards'].includes(kind)" class="maintenance-definition-tabs"
+      :model-value="kind" @tab-change="switchDefinitionTab">
+      <ElTabPane v-for="tab in definitionTabs" :key="tab.key" :name="tab.key" :label="tab.label" />
+    </ElTabs>
     <div
       v-if="!editing"
       class="task-list-layout"
@@ -1288,6 +1296,8 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
           <div>
             <ElButton v-if="kind !== 'tasks' && can(PermissionAction.CREATE)" type="primary" @click="open()"
               ><AppIcon name="Plus" /> {{ tr('ui.equipment.text0149') }}</ElButton
+            ><ElButton v-if="kind === 'standards' && can(PermissionAction.CREATE)" @click="standardImportOpen = true"
+              ><AppIcon name="Upload" />{{ tr('maintenance.excel.importTitle') }}</ElButton
             ><ElDropdown
               v-if="kind === 'tasks' && (can(PermissionAction.DELETE) || can(PermissionAction.EDIT) || can(PermissionAction.ACCEPT))"
               :disabled="!selected.length || busy"
@@ -1549,7 +1559,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                 :placeholder="tr('ui.equipment.text0769')" /></label
             ><label v-if="kind === 'plans'"
               ><span>{{ tr('ui.equipment.text0216') }}</span><ElSwitch v-model="form.enabled" /></label
-            ><label
+            ><label :class="{ 'full-row': kind === 'standards' }"
               ><span>{{ tr('ui.equipment.text0177') }}</span
               ><ElInput v-model="form.remark" type="textarea" :rows="2" :placeholder="tr('ui.equipment.text0770')"
             /></label>
@@ -1559,7 +1569,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
           ><section class="maintenance-form-section">
             <h3>{{ tr('ui.equipment.text0771') }}</h3>
             <div class="maintenance-form-grid">
-              <label
+              <label class="full-row"
                 ><span>{{ tr('ui.equipment.text0772') }}</span>
                 <div class="inline-control">
                   <ElButton @click="chooseEquipment">{{ tr('ui.equipment.text0220') }}</ElButton
@@ -1570,44 +1580,6 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
                     @close="form.equipmentIds = form.equipmentIds.filter((x) => x !== id)"
                     >{{ eq(id)?.name }}</ElTag
                   >
-                </div></label
-              ><label class="full-row"
-                ><span>{{ tr('ui.equipment.text0390') }}</span>
-                <div class="inline-control">
-                  <TreeSelect
-                    v-model="category"
-                    :nodes="categoryNodes"
-                    :placeholder="tr('ui.equipment.text0773')"
-                  /><ElButton
-                    @click="
-                      category &&
-                        !form.categoryIds.includes(category) &&
-                        form.categoryIds.push(category);
-                      category = '';
-                    "
-                    >{{ tr('ui.equipment.text0774') }}</ElButton
-                  ><ElTag
-                    v-for="c in form.categoryIds"
-                    :key="c"
-                    closable
-                    @close="form.categoryIds = form.categoryIds.filter((x) => x !== c)"
-                    >{{ choices.categories.find((x) => x.id === c)?.name || c }}</ElTag
-                  >
-                  <div v-if="form.legacyCategoryNames?.length" class="legacy-reference-notice">
-                    {{ tr('ui.equipment.text0323') }}<ElTag
-                      v-for="name in form.legacyCategoryNames"
-                      :key="name"
-                      type="warning"
-                      closable
-                      @close="
-                        form.legacyCategoryNames = form.legacyCategoryNames.filter(
-                          (x) => x !== name,
-                        )
-                      "
-                      >{{ name }}</ElTag
-                    >
-                    {{ tr('ui.equipment.text0324') }}
-                  </div>
                 </div></label
               >
             </div>
@@ -1643,7 +1615,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
               <AppBusinessTable
                 :rows="form.items"
                 :pagination="false"
-                :fill="false"
+                :fill="true"
                 :framed="false"
                 class="business-table item-edit-table"
                 :row-class="(item, index) => ({ 'item-error-row': itemErrors[item.id] })"
@@ -2630,8 +2602,15 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
       @submit="submitAcceptance"
     />
   </section>
+  <MaintenanceStandardImportDialog v-if="kind === 'standards' && can(PermissionAction.CREATE)" v-model="standardImportOpen" @imported="load" />
 </template>
 <style scoped>
+.maintenance-definition-tabs {
+  flex: none;
+}
+.maintenance-definition-tabs :deep(.el-tabs__header) {
+  margin: 0;
+}
 .task-list-layout {
   display: flex;
   gap: 12px;
@@ -2821,10 +2800,8 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
 .item-table-scroll {
   width: 100%;
   min-width: 0;
-  overflow-x: scroll;
-  scrollbar-gutter: stable;
+  overflow: hidden;
   height: clamp(160px, 48vh, 640px);
-  overflow-y: auto;
   border: 1px solid #e3e8f0;
   border-radius: 5px;
 }
@@ -2838,8 +2815,9 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
   min-width: 0;
 }
 .maintenance-page .item-edit-table {
-  width: 2062px;
-  min-width: 2062px;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;

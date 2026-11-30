@@ -29,4 +29,5 @@ public record RepairWorkflowCommand(
     String comment,
     @JsonDeserialize(using = ExactLongDeserializer.class) Long materialId,
     @JsonDeserialize(using = ExactLongDeserializer.class) Long installedId,
-    BigDecimal quantity) {}
+    BigDecimal quantity,
+    String equipmentStatus) {}

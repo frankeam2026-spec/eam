@@ -585,7 +585,7 @@ const { filterAnchor, editingFilter, showFilter, replaceFilters, confirmFilter }
           ></template
         ><template #code="{ row }"
           ><ElButton
-            class="text-action"
+            :class="{ 'text-action': resource !== 'anomalies' }"
             @click="router.push('/' + resource + '/' + row.id)"
             type="primary"
             link

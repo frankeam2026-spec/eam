@@ -68,3 +68,40 @@ it.each([false, true])('initializes processing fields (saved result: %s)', async
     wrapper.unmount();
   }
 });
+
+it.each(['正常', '带病运行', '故障'])('requires and submits acceptance equipment state: %s', async (state) => {
+  vi.spyOn(api, 'listBase').mockResolvedValue({ data: [] });
+  const detail = {
+    order: { id: '42', orderNo: 'WX-42', equipmentCode: 'EQ-42', equipmentName: '设备', department: '',
+      faultType: '', severity: '', description: '', reporter: '报修人', assignee: '维修人',
+      repairAction: '', downtimeMinutes: 0, status: RepairOrderStatus.PENDING_ACCEPTANCE,
+      rowVersion: 7, reportedAt: '2026-11-27T08:00', attachments: [] },
+    model: '', candidates: [], events: [], materials: [], installed: [], results: [],
+    canClaim: false, canProcess: false, canAccept: true, canDispatch: false, canIssue: false,
+  };
+  vi.spyOn(api, 'repairWorkflow').mockResolvedValue({ data: detail });
+  const save = vi.spyOn(api, 'repairWorkflowAction').mockResolvedValue({ data: detail.order });
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/repairs/:id', name: 'repair-detail', component: RepairWorkflow }] });
+  await router.push({ name: 'repair-detail', params: { id: '42' }, query: { taskAction: PermissionAction.ACCEPT } });
+  const wrapper = shallowMount(RepairWorkflow, {
+    global: { plugins: [createPinia(), router],
+      provide: { [matchedRouteKey as symbol]: computed(() => router.currentRoute.value.matched[0]) },
+      renderStubDefaultSlot: true, stubs: { ElTableColumn: { template: '<span />' } } },
+  });
+  try {
+    await flushPromises();
+    const form = wrapper.get('.action-form');
+    const select = form.findComponent({ name: 'ElSelect' });
+    expect(select.props('modelValue')).toBe('');
+    expect(select.findAllComponents({ name: 'ElOption' }).map(x => x.props('value'))).toEqual(['正常', '带病运行', '故障']);
+    form.findComponent({ name: 'ElRate' }).vm.$emit('update:modelValue', 5);
+    form.findComponent({ name: 'ElInput' }).vm.$emit('update:modelValue', '验收说明');
+    await form.trigger('submit');
+    await flushPromises();
+    expect(save).not.toHaveBeenCalled();
+    select.vm.$emit('update:modelValue', state);
+    await form.trigger('submit');
+    await flushPromises();
+    expect(save).toHaveBeenCalledWith('42', 7, expect.objectContaining({ action: 'accept', equipmentStatus: state, score: 5, comment: '验收说明' }));
+  } finally { wrapper.unmount(); vi.restoreAllMocks(); }
+});

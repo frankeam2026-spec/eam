@@ -53,3 +53,28 @@ it('opens the saved anomaly without the in-flight save guard blocking navigation
     page.unmount();
   }
 });
+
+it('uses the standard identifier link for anomaly codes and still opens their details', async () => {
+  const anomaly = { id: '240', code: 'YC-00240', status: '待处理', equipmentName: 'Press', description: '', events: [] };
+  const request = vi.spyOn(api, 'request').mockImplementation(async (path) => (
+    String(path).startsWith('/anomalies?')
+      ? { data: [anomaly], page: { number: 1, size: 20, total: 1 } }
+      : { data: anomaly }
+  ) as never);
+  const pinia = createPinia();
+  vi.spyOn(useBaseDataStore(pinia), 'load').mockResolvedValue(undefined);
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/anomalies/:id?', component: ExperienceManager, meta: { page: 'anomalies' } }] });
+  await router.push('/anomalies');
+  const page = mount(RouterView, { global: { plugins: [pinia, router], stubs: { EquipmentPickerDialog: true, RepairOrderPicker: true, RepairUserPicker: true } } });
+  try {
+    await flushPromises();
+    const code = page.findAll('button').find(button => button.text() === 'YC-00240')!;
+    expect(code.classes()).toContain('is-link');
+    expect(code.classes()).not.toContain('code-link');
+    expect(code.classes()).not.toContain('text-action');
+    await code.trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/anomalies/240');
+    expect(page.get('h1').text()).toBe('YC-00240');
+  } finally { page.unmount(); request.mockRestore(); }
+});

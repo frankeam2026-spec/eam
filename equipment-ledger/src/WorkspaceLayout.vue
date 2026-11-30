@@ -211,14 +211,6 @@ const navGroups: MenuGroup[] = [
     items: [
       {
         get label() {
-          return tr('ui.equipment.text0008');
-        },
-        icon: 'Clock',
-        page: 'maintenance',
-        maintenanceKind: 'types',
-      },
-      {
-        get label() {
           return tr('ui.equipment.text0009');
         },
         icon: 'Document',
@@ -560,6 +552,8 @@ function navItemActive(item: MenuItem) {
     (!item.baseTab || baseTab.value === item.baseTab) &&
     (!item.maintenanceKind ||
       route.params.kind === item.maintenanceKind ||
+      (item.page === 'maintenance' && item.maintenanceKind === 'standards'
+        && route.params.kind === 'types') ||
       (item.maintenanceKind === 'pending-issues' &&
         route.name === 'inventory-requisitions' &&
         route.query.queue === 'pending') ||

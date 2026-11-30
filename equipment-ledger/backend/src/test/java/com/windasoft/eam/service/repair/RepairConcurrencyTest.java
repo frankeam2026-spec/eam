@@ -42,7 +42,8 @@ class RepairConcurrencyTest {
             mock(RepairRelationsService.class),
             mock(EquipmentQueryRepository.class),
             mock(EquipmentNumberRepository.class),
-            mock(RepairQueryService.class));
+            mock(RepairQueryService.class),
+            mock(com.windasoft.eam.repository.equipment.EquipmentWriteRepository.class));
     row = new RepairOrder();
     row.setId(1L);
     row.setTenantId(10001L);

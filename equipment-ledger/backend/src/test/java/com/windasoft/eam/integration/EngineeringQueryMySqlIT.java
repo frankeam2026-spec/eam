@@ -1238,6 +1238,7 @@ VALUES(?,10001,?,?,1,'使用','测试',?,?)
         () -> {
           var body = new HashMap<String, Object>();
           body.put("equipmentCode", "QA-FLOW-EQ");
+          body.put("equipmentStatus", "故障");
           body.put("equipmentName", "伪造设备名称");
           body.put("faultTypeId", activeBase("FAULT_TYPE"));
           body.put("severity", "一般");
@@ -1295,14 +1296,14 @@ VALUES(?,10001,?,?,1,'使用','测试',?,?)
                   .action(
                       id,
                       4,
-                      json.valueToTree(Map.of("action", "return", "score", 3, "comment", "工程打回")))
+                      json.valueToTree(Map.of("action", "return", "score", 3, "comment", "工程打回", "equipmentStatus", "故障")))
                   .getStatus());
           repairWorkflow.action(id, 5, json.valueToTree(process));
           var complete =
               repairWorkflow.action(
                   id,
                   6,
-                  json.valueToTree(Map.of("action", "accept", "score", 5, "comment", "工程验收通过")));
+                  json.valueToTree(Map.of("action", "accept", "score", 5, "comment", "工程验收通过", "equipmentStatus", "正常")));
           assertEquals("已完成", complete.getStatus());
           assertNotNull(complete.getAcceptedAt());
           assertEquals(73001L, complete.getAcceptedOwnerId());

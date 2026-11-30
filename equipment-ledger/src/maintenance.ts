@@ -167,13 +167,18 @@ async function call<T>(path: string, body?: unknown, method = 'GET'): Promise<T>
   });
 }
 export const maintenanceApi = {
+  standardTemplate: () => requestFile('/maintenance/standards/import-template'),
+  importStandards: (file: File) => {
+    const body = new FormData(); body.append('file', file);
+    return request<{ data: { standardCount: number; itemCount: number } }>('/maintenance/standards/imports', { method: 'POST', body });
+  },
   listContext: (kind: MaintenanceKind) =>
     call<{ organizations: Choice[] }>('/list-context?kind=' + kind),
   export: (kind: MaintenanceKind, parameters: Record<string, string | number>) =>
     requestFile(
       '/maintenance/' +
         kind +
-        '/export?' +
+        (kind === 'standards' ? '/export.xlsx?' : '/export?') +
         new URLSearchParams(
           Object.fromEntries(
             Object.entries(parameters).map(([key, value]) => [key, String(value)]),

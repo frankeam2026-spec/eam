@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
-import { ElButton, ElSkeleton, ElTableColumn } from 'element-plus';
+import { ElButton, ElSkeleton, ElTableColumn, ElTooltip } from 'element-plus';
 import type { EChartsCoreOption } from 'echarts/core';
 import {
   equipmentRepairHistory,
@@ -169,6 +169,22 @@ const faultTypePie = computed<EChartsCoreOption>(() => ({
     },
   ],
 }));
+const faultCauses = computed(() => distribution(result.value?.faultCauses || []));
+const faultCauseRing = computed<EChartsCoreOption>(() => ({
+  animation: false,
+  series: [{
+    type: 'pie',
+    radius: ['60%', '88%'],
+    padAngle: 3,
+    cursor: 'default',
+    label: { show: false },
+    emphasis: { disabled: true },
+    itemStyle: { borderRadius: 8 },
+    data: faultCauses.value.rows.map(row => ({
+      name: row.name, value: row.count, itemStyle: { color: row.color },
+    })),
+  }],
+}));
 const charts = computed(() => [
   {
     key: 'types',
@@ -180,15 +196,44 @@ const charts = computed(() => [
     key: 'causes',
     title: tr('analytics.metric.fault_causes.name'),
     description: tr('equipment.repair.causeScope'),
-    ...distribution(result.value?.faultCauses || []),
+    ...faultCauses.value,
   },
 ]);
+const reliabilityMetrics = computed(() => {
+  const data = result.value?.reliability;
+  return [
+    { key: 'mttr', value: data?.mttrHours, count: data?.mttrSamples ?? 0,
+      label: tr('equipment.repair.mttrLabel'), helpKey: 'equipment.repair.mttrHelp', samplesKey: 'equipment.repair.repairSamples' },
+    { key: 'mtbf', value: data?.mtbfHours, count: data?.mtbfSamples ?? 0,
+      label: tr('equipment.repair.mtbfLabel'), helpKey: 'equipment.repair.mtbfHelp', samplesKey: 'equipment.repair.intervalSamples' },
+  ].map(metric => ({ ...metric,
+    help: tr(metric.helpKey, { count: metric.count }),
+    samples: metric.count ? tr(metric.samplesKey, { count: metric.count }) : tr('equipment.repair.noSamples'),
+  }));
+});
+
 </script>
 
 <template>
   <section class="equipment-repair-records" :aria-busy="loading">
     <div class="repair-history-toolbar">
       <AnalyticsPeriodSelect v-model="period" range-only clearable />
+      <div class="repair-reliability" :aria-label="tr('equipment.repair.reliability')">
+        <div v-for="metric in reliabilityMetrics" :key="metric.key" class="reliability-metric" :data-metric="metric.key">
+          <ElTooltip :content="metric.help" placement="top" :show-after="200" :hide-after="0">
+            <span class="reliability-heading" tabindex="0" :aria-label="metric.help">
+              <span class="reliability-code">{{ metric.key.toUpperCase() }}</span>
+              <span>{{ metric.label }}</span>
+<!--              <span v-if="metric.key === 'mtbf'" class="reliability-estimate">{{ tr('equipment.repair.estimated') }}</span>-->
+            </span>
+          </ElTooltip>
+          <div class="reliability-reading">
+            <strong :class="{ 'is-unavailable': !loading && metric.value == null }">{{ loading ? '…' : (metric.value ?? '—') }}</strong>
+            <span v-if="!loading && metric.value != null" class="reliability-unit">{{ tr('equipment.repair.hours') }}</span>
+<!--            <span v-if="!loading" class="reliability-samples">{{ metric.samples }}</span>-->
+          </div>
+        </div>
+      </div>
     </div>
 
     <ElSkeleton v-if="loading && !result" :rows="6" animated />
@@ -211,10 +256,9 @@ const charts = computed(() => [
               {{ tr('equipment.repair.orderCount', { count: chart.total }) }}
             </strong>
           </p>
-          <div v-if="chart.total" :class="{ 'fault-pie-layout': chart.key === 'types' }">
+          <div v-if="chart.total" class="fault-pie-layout">
             <AnalyticsChart
-              v-if="chart.key === 'types'"
-              :option="faultTypePie"
+              :option="chart.key === 'types' ? faultTypePie : faultCauseRing"
               :height="148"
               aria-hidden="true"
             />
@@ -222,7 +266,6 @@ const charts = computed(() => [
               <li v-for="row in chart.rows" :key="row.key" class="fault-row">
                 <div class="fault-label">
                   <span
-                    v-if="chart.key === 'types'"
                     class="fault-swatch"
                     :style="{ backgroundColor: row.color }"
                     aria-hidden="true"
@@ -233,12 +276,7 @@ const charts = computed(() => [
                   </strong>
                   <span class="fault-share">{{ percentFormat.format(row.share) }}</span>
                 </div>
-                <span v-if="chart.key === 'causes'" class="fault-track" aria-hidden="true">
-                  <span
-                    class="fault-fill"
-                    :style="{ width: `${row.share * 100}%`, backgroundColor: row.color }"
-                  />
-                </span>
+
               </li>
             </ul>
           </div>
@@ -270,7 +308,8 @@ const charts = computed(() => [
               </RouterLink>
             </template>
           </ElTableColumn>
-          <ElTableColumn :label="tr('ui.equipment.text0174')" :min-width="154">
+          <ElTableColumn :label="tr('ui.equipment.text1045')" prop="reporter" :min-width="106" show-overflow-tooltip />
+          <ElTableColumn :label="tr('ui.equipment.text1047')" :min-width="170">
             <template #default="{ row }">{{ formatDateTime(row.time) }}</template>
           </ElTableColumn>
           <ElTableColumn
@@ -279,7 +318,10 @@ const charts = computed(() => [
             :min-width="220"
             show-overflow-tooltip
           />
-          <ElTableColumn :label="tr('ui.equipment.text0176')" prop="person" :min-width="106" />
+          <ElTableColumn :label="tr('ui.equipment.text1046')" prop="person" :min-width="106" show-overflow-tooltip />
+          <ElTableColumn :label="tr('equipment.repair.resolvedAt')" :min-width="170">
+            <template #default="{ row }">{{ formatDateTime(row.resolvedAt, '—') }}</template>
+          </ElTableColumn>
           <ElTableColumn :label="tr('ui.equipment.text0170')" :min-width="102">
             <template #default="{ row }"><MaintenanceStatus :status="row.status" /></template>
           </ElTableColumn>
@@ -316,6 +358,85 @@ const charts = computed(() => [
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+.repair-reliability {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.reliability-metric {
+  min-width: 0;
+  padding-inline: 24px;
+  border-inline-start: 1px solid var(--line);
+}
+.reliability-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  cursor: help;
+  border-radius: 2px;
+}
+.reliability-heading:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.reliability-code {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline dotted var(--line);
+  text-underline-offset: 3px;
+}
+.reliability-estimate {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--canvas);
+  font-size: 11px;
+  line-height: 16px;
+}
+.reliability-reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin-top: 2px;
+}
+.reliability-reading strong {
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: -0.4px;
+}
+.reliability-reading strong.is-unavailable {
+  color: var(--text-secondary);
+}
+.reliability-unit,
+.reliability-samples {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.reliability-samples {
+  margin-inline-start: 6px;
+}
+@container (max-width: 760px) {
+  .repair-reliability {
+    flex: 1 1 100%;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .reliability-metric {
+    flex: 1 1 0;
+    padding-inline: 16px;
+  }
+  .reliability-metric:first-child {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
 }
 .repair-history-panel h2 {
   margin: 0 0 8px;
@@ -388,18 +509,6 @@ const charts = computed(() => [
 }
 .fault-name {
   overflow-wrap: anywhere;
-}
-.fault-track {
-  display: block;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--canvas);
-}
-.fault-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
 }
 .fault-count,
 .fault-share,

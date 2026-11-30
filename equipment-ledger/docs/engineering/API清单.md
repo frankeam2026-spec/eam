@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 设备 | 台账、编辑、档案、选择器 | equipment 对应操作；公司/部门/负责人范围，子设备/BOM保存重新校验 | 修改传 rowVersion；扩展配置传 customSchemaVersion |
 | 维修 | 工单列表、报修、处理、工作台 | repair 对应操作；退回待提交单仅报修人按报修权限编辑与重提；审批按分配任务办理 | 修改/状态动作传 rowVersion；未要求审批的待派工可编辑，审批中及通过后不可改内容 |
-| 保养 | 类型、标准、计划、任务 | maintenanceType/Standard/Plan/Task；任务参与者查看例外与执行/验收判定分开 | rowVersion；计划与任务独立扩展配置 |
+| 保养 | 类型、标准、计划、任务 | 类型与标准共用 maintenanceStandard；计划 maintenancePlan；任务 maintenanceTask；任务参与者查看例外与执行/验收判定分开 | rowVersion；计划与任务独立扩展配置 |
 | 点巡检 | 标准、日常/周期计划与任务 | inspection 各子菜单；任务参与者范围保留 | rowVersion；暂存/提交校验不同 |
 | 库存 | 物料、仓库、入出库、领料与纠正 | 各库存子菜单与仓库范围；金额独立授权，不能由查看仓库代替业务授权 | rowVersion；出库确认另带幂等键和分配指纹 |
 | 用户 | 用户列表、编辑、批量操作 | user 对应操作与组织范围；不扩大批量目标 | 保留现有更新版本契约，缺口逐入口登记 |
@@ -16,6 +16,10 @@
 设备编辑保存边界（2026-10-21）：`PUT /equipment/{id}/details` 只更新核心资料、图片、文件与扩展字段；`PUT /equipment/{id}/children` 和 `/bom` 分别只替换对应关系，请求体为 `{rows:[...]}`。三者均要求父设备编辑权限与 `rowVersion`，关系接口沿用库存互斥→公司锁顺序、ID/租户/权限校验及既有子设备与BOM规则；原整体更新接口保留兼容。
 
 ## 当前 HTTP 入口
+
+2026-11-28公共导入接入：新增`/api/v1/maintenance/standards/import-batches`，GET `/template`、POST根路径上传返回ImportBatchView、GET `/{id}`状态、GET `/{id}/preview`分页原始输入与错误、GET `/{id}/report`错误Excel、POST `/{id}/confirm`传`rowVersion,idempotencyKey`。各入口均使用保养标准新增权限和同租户/操作者/业务对象隔离。recordCount表示标准份数，totalRows表示项目行数；设备旧响应增加可空recordCount，原字段不变。标准已导入详情穿透尚未接入。
+
+2026-11-28：保养标准新增 `GET /api/v1/maintenance/standards/import-template`（保养标准新增权限，导入亦同）、`POST /api/v1/maintenance/standards/imports`（multipart file；返回 `{data:{standardCount,itemCount}}`）和 `GET /api/v1/maintenance/standards/export.xlsx`（列表同条件，查看/导出范围交集）。导入仅新增，同编号项目分组，100份标准/1000项目/10MB上限；任何错误整批回滚，错误携带Excel行号。旧CSV仍可调用。
 
 2026-10-30补充：`GET/PUT /api/v1/workflow/templates/repair-approval-setting?companyId=...`查询／维护公司报修审批开关；查看／发布权限及公司范围分别校验，PUT传`required,rowVersion`。`POST /api/v1/repairs/{id}/approval-submit`仅本人重提待提交报修，请求体传`rowVersion`。审批办理仍复用`/api/v1/workflow/instances/{id}/act`和`/withdraw`，只允许被分配办理人／申请人。`GET /api/v1/repairs/{id}/workflow`增加`approvalRounds,canResubmit`，报修查看授权先于审批历史返回。
 

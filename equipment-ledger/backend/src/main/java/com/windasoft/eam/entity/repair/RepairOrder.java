@@ -48,6 +48,7 @@ public class RepairOrder {
   private String department;
   private String faultType;
   private String severity;
+  private String equipmentStatus;
   private String description;
   private String reporter;
   private String assignee;

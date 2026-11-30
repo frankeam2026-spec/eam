@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.windasoft.eam.common.AcceptanceDecision;
 import com.windasoft.eam.common.FieldValidationException;
+import com.windasoft.eam.common.MessageRef;
 import com.windasoft.eam.common.LocalizedArgumentException;
 import com.windasoft.eam.common.LocalizedStatusException;
 import com.windasoft.eam.common.MessageContext;
@@ -31,6 +32,7 @@ import com.windasoft.eam.entity.system.SystemUser;
 import com.windasoft.eam.event.experience.ExperienceEvents;
 import com.windasoft.eam.repository.equipment.EquipmentHistoryRepository;
 import com.windasoft.eam.repository.equipment.EquipmentQueryRepository;
+import com.windasoft.eam.repository.equipment.EquipmentWriteRepository;
 import com.windasoft.eam.repository.equipment.EquipmentSpareRepository;
 import com.windasoft.eam.repository.inventory.LegacySpareStockRepository;
 import com.windasoft.eam.repository.repair.RepairCandidateRepository;
@@ -87,6 +89,7 @@ public class RepairWorkflowService {
   private final LegacySpareStockRepository stocks;
   private final EquipmentSpareRepository spares;
   private final EquipmentQueryRepository equipmentRows;
+  private final EquipmentWriteRepository equipmentWrites;
   private final SystemUserRepository userRows;
   private final EquipmentHistoryRepository history;
   private final NotificationRepository notifications;
@@ -118,7 +121,9 @@ public class RepairWorkflowService {
       RepairRelationsService relations,
       RepairAttachmentAccessService attachmentAccess,
       RepairAccessService access,
-      RepairQueryService viewData) {
+      RepairQueryService viewData,
+      EquipmentWriteRepository equipmentWrites) {
+    this.equipmentWrites = equipmentWrites;
     this.viewData = viewData;
     this.attachmentAccess = attachmentAccess;
     this.access = access;
@@ -369,6 +374,7 @@ public class RepairWorkflowService {
           throw new LocalizedArgumentException("server.repair.message0018");
         String comment = text(body.comment(), "comment", 10000);
         if (comment.isBlank()) throw new LocalizedArgumentException("ui.equipment.text1088");
+        synchronizeAcceptanceEquipment(row, body.equipmentStatus(), details);
         if (decision == AcceptanceDecision.ACCEPT) {
           row.setAcceptedAt(LocalDateTime.now());
           row.setAcceptedOwnerId(row.getAssigneeUserId());
@@ -564,6 +570,24 @@ public class RepairWorkflowService {
 
   private void owner(RepairOrder row) {
     if (!isOwner(row)) deny();
+  }
+
+  /**
+   * 验收授权、工单状态和输入校验通过后，按设备ID更新健康状态；仅旧单无ID时回退编号。
+   * 验收权限允许本次状态联动，不要求额外的台账编辑权限，不更新报修状态快照或使用状态。
+   * 设备版本冲突、附件验证或后续待办/事件写入失败由动作入口事务统一回滚。
+   */
+  private void synchronizeAcceptanceEquipment(RepairOrder row, String status, Map<String, Object> details) {
+    if (status == null || !Set.of("正常", "带病运行", "故障").contains(status))
+      throw new FieldValidationException("equipmentStatus", MessageRef.of("ui.validation.message8"));
+    var equipment = row.getEquipmentId() == null
+        ? equipmentRows.findByCode(auth.tenantId(), row.getEquipmentCode())
+        : equipmentWrites.find(auth.tenantId(), row.getEquipmentId());
+    if (equipment == null || Integer.valueOf(1).equals(equipment.getDeleted()))
+      throw new LocalizedArgumentException("server.common.message0064");
+    VersionGuard.updated(equipmentWrites.updateRepairStatus(auth.tenantId(), equipment.getId(),
+        equipment.getRowVersion(), status, auth.userId()));
+    details.put("equipmentStatus", status);
   }
 
   private Equipment equipment(RepairOrder row) {

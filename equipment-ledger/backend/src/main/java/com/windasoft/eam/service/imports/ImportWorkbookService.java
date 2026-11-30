@@ -24,6 +24,11 @@ public class ImportWorkbookService {
   public static final int MAX_ROWS = 10000, MAX_COLUMNS = 256;
 
   public ImportWorkbook read(Path file) {
+    return read(file, "eam-equipment-v1");
+  }
+
+  /** 各业务模板使用独立协议标记；保留设备模板旧入口，避免不同模板被误导入。 */
+  public ImportWorkbook read(Path file, String protocol) {
     try {
       // Bound the expanded package before POI allocates XML/string structures.
       try (var zip = new ZipFile(file.toFile())) {
@@ -45,7 +50,7 @@ public class ImportWorkbookService {
         while (it.hasNext())
           try (var stream = it.next()) {
 
-            var handler = new SheetHandler(strings, styles);
+            var handler = new SheetHandler(strings, styles, protocol);
             var parser = XMLHelper.newXMLReader();
             parser.setContentHandler(handler);
             parser.parse(new InputSource(stream));
@@ -62,6 +67,7 @@ public class ImportWorkbookService {
   }
 
   private static final class SheetHandler extends DefaultHandler {
+    final String protocol;
     final SharedStrings strings;
     final StylesTable styles;
     final Map<Integer, String> keys = new TreeMap<>(), labels = new TreeMap<>();
@@ -74,7 +80,8 @@ public class ImportWorkbookService {
     StringBuilder buffer = new StringBuilder();
     String value = "";
 
-    SheetHandler(SharedStrings strings, StylesTable styles) {
+    SheetHandler(SharedStrings strings, StylesTable styles, String protocol) {
+      this.protocol = protocol;
       this.strings = strings;
       this.styles = styles;
     }
@@ -152,7 +159,7 @@ public class ImportWorkbookService {
         if (row == 1) {
           keys.putAll(values);
           String head = keys.getOrDefault(0, "");
-          if (!head.startsWith("eam-equipment-v1|"))
+          if (!head.startsWith(protocol + "|"))
             throw new com.windasoft.eam.common.LocalizedArgumentException(
                 "server.imports.message0030");
           String[] bits = head.split("\\|", 3);
@@ -205,10 +212,58 @@ public class ImportWorkbookService {
       List<ImportWorkbook.InputRow> rows,
       List<ImportIssue> issues)
       throws IOException {
+    write(out, "eam-equipment-v1", version, columns, choices, rows, issues);
+  }
+
+  /** 复用流式Excel与文本单元格保护，协议名区分业务，固定字段由调用方显式定义。 */
+  public void write(
+      OutputStream out,
+      String protocol,
+      int version,
+      List<ImportColumn> columns,
+      Map<String, List<String>> choices,
+      List<ImportWorkbook.InputRow> rows,
+      List<ImportIssue> issues)
+      throws IOException {
+    write(
+        out,
+        protocol,
+        version,
+        columns,
+        choices,
+        rows,
+        issues,
+        new Text(
+            com.windasoft.eam.common.MessageContext.text("output.import.text0009"),
+            com.windasoft.eam.common.MessageContext.text("output.import.text0006"),
+            com.windasoft.eam.common.MessageContext.text("output.import.text0004")));
+  }
+
+  /** 工作簿说明由业务提供，避免复用文件协议时混入设备台账的样例和数量限制。 */
+  public record Text(
+      String dataSheet, String instructions, String example, Set<String> hiddenColumns) {
+    public Text(String dataSheet, String instructions, String example) {
+      this(dataSheet, instructions, example, Set.of());
+    }
+
+    public Text {
+      hiddenColumns = Set.copyOf(hiddenColumns);
+    }
+  }
+
+  public void write(
+      OutputStream out,
+      String protocol,
+      int version,
+      List<ImportColumn> columns,
+      Map<String, List<String>> choices,
+      List<ImportWorkbook.InputRow> rows,
+      List<ImportIssue> issues,
+      Text presentation)
+      throws IOException {
     try (var wb = new SXSSFWorkbook(100)) {
       wb.setCompressTempFiles(true);
-      var data =
-          wb.createSheet(com.windasoft.eam.common.MessageContext.text("output.import.text0009"));
+      var data = wb.createSheet(presentation.dataSheet());
       data.createFreezePane(0, 2);
       var text = wb.createCellStyle();
       text.setDataFormat(wb.createDataFormat().getFormat("@"));
@@ -227,8 +282,7 @@ public class ImportWorkbookService {
       var labels = data.createRow(1);
       for (int i = 0; i < columns.size(); i++) {
         var c = columns.get(i);
-        ids.createCell(i)
-            .setCellValue((i == 0 ? "eam-equipment-v1|" + version + "|" : "") + c.key());
+        ids.createCell(i).setCellValue((i == 0 ? protocol + "|" + version + "|" : "") + c.key());
         var cell = labels.createCell(i);
         cell.setCellValue(c.label() + (c.required() ? " *" : ""));
         cell.setCellStyle(head);
@@ -236,6 +290,7 @@ public class ImportWorkbookService {
             i,
             (c.key().equals("department") || c.key().equals("functionLocation") ? 38 : 22) * 256);
         data.setDefaultColumnStyle(i, text);
+        if (presentation.hiddenColumns().contains(c.key())) data.setColumnHidden(i, true);
       }
       var grouped = new HashMap<Integer, List<ImportIssue>>();
       issues.forEach(e -> grouped.computeIfAbsent(e.row(), x -> new ArrayList<>()).add(e));
@@ -295,11 +350,10 @@ public class ImportWorkbookService {
           wb.createSheet(com.windasoft.eam.common.MessageContext.text("ui.equipment.text0770"));
       help.setColumnWidth(0, 25 * 256);
       help.setColumnWidth(1, 90 * 256);
-      help.createRow(0)
-          .createCell(0)
-          .setCellValue(com.windasoft.eam.common.MessageContext.text("output.import.text0006"));
+      help.createRow(0).createCell(0).setCellValue(presentation.instructions());
       int h = 1;
       for (var c : columns) {
+        if (presentation.hiddenColumns().contains(c.key())) continue;
         var r = help.createRow(h++);
         r.createCell(0).setCellValue(c.label());
         r.createCell(1)
@@ -313,9 +367,7 @@ public class ImportWorkbookService {
       sample
           .createCell(0)
           .setCellValue(com.windasoft.eam.common.MessageContext.text("output.import.text0005"));
-      sample
-          .createCell(1)
-          .setCellValue(com.windasoft.eam.common.MessageContext.text("output.import.text0004"));
+      sample.createCell(1).setCellValue(presentation.example());
       var opts =
           wb.createSheet(com.windasoft.eam.common.MessageContext.text("output.import.text0003"));
       opts.createRow(0)

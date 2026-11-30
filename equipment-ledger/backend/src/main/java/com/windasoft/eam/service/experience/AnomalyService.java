@@ -533,7 +533,8 @@ public class AnomalyService {
                             .flatMap(a -> rows(viewAnomaly(a).get("attachments")).stream())
                             .toList()),
                 json.createObjectNode(),
-                businessConfig.current("repair_report", false).getPublishedVersion()));
+                businessConfig.current("repair_report", false).getPublishedVersion(),
+                "故障"));
     return Long.parseLong(result.id());
   }
 

@@ -1,6 +1,7 @@
 package com.windasoft.eam.repository.equipment;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.windasoft.eam.entity.equipment.Equipment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -29,6 +30,19 @@ public class EquipmentWriteRepository {
 
   public int update(Equipment e) {
     return equipment.updateById(e);
+  }
+
+  /** 仅修改报修或验收指定的健康状态，并以租户和版本条件防止覆盖并发台账编辑。 */
+  public int updateRepairStatus(long tenant, Long id, int version, String status, long user) {
+    return equipment.update(null,
+        new LambdaUpdateWrapper<Equipment>()
+            .eq(Equipment::getTenantId, tenant)
+            .eq(Equipment::getId, id)
+            .eq(Equipment::getDeleted, 0)
+            .eq(Equipment::getRowVersion, version)
+            .set(Equipment::getEquipmentStatus, status)
+            .set(Equipment::getRowVersion, version + 1)
+            .set(Equipment::getUpdatedBy, user));
   }
 
   public int delete(Long id) {

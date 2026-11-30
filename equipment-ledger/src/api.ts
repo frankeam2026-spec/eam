@@ -106,6 +106,7 @@ export type RepairAttachment = {
 };
 export type RepairRecord = import('./businessConfig').CustomRecord & {
   equipmentCategoryId?: string;
+  equipmentStatus?: string;
   faultTypeId?: string;
   faultCauseId?: string;
   processingResultId?: string;
@@ -118,6 +119,7 @@ export type RepairRecord = import('./businessConfig').CustomRecord & {
   outsourceVendor?: string;
   id: string;
   orderNo: string;
+  equipmentId?: string;
   equipmentCode: string;
   equipmentName: string;
   department: string;
@@ -380,7 +382,7 @@ export async function saveRepair(form: RepairRecord, isNew: boolean) {
     equipmentCode: form.equipmentCode,
     equipmentName: form.equipmentName,
     department: form.department,
-    faultTypeId: form.faultTypeId || null,
+    equipmentStatus: form.equipmentStatus,
     severity: form.severity,
     description: form.description,
     reporter: form.reporter,
@@ -604,10 +606,11 @@ export type EquipmentRepairRange = 'RECENT' | 'ALL' | 'CUSTOM';
 export type EquipmentRepairBucket = { key: string; label: string; count: number };
 export type EquipmentRepairHistory = {
   period: { range: EquipmentRepairRange; start: string | null; end: string | null; timeField: 'reportedAt' };
-  data: (HistoryRow & { id: string })[];
+  data: (HistoryRow & { id: string; reporter: string; resolvedAt: string | null })[];
   page: { number: number; size: number; total: number };
   faultTypes: EquipmentRepairBucket[];
   faultCauses: EquipmentRepairBucket[];
+  reliability?: { mttrHours: string | null; mttrSamples: number; mtbfHours: string | null; mtbfSamples: number };
 };
 export function equipmentRepairHistory(
   id: string,

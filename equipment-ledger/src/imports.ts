@@ -7,6 +7,7 @@ export type ImportBatch = {
   rowVersion: number;
   schemaVersion: number;
   totalRows: number;
+  recordCount?: number | null;
   validRows: number;
   errorRows: number;
   errorCount: number;

@@ -186,20 +186,6 @@ export const permissionGroups: { name: string; menus: PermissionMenu[] }[] = [
     },
     menus: [
       {
-        key: 'maintenanceType',
-        get name() {
-          return tr('ui.equipment.text0008');
-        },
-        actions: [
-          PermissionAction.VIEW,
-          PermissionAction.CREATE,
-          PermissionAction.EDIT,
-          PermissionAction.DELETE,
-          PermissionAction.EXPORT,
-        ],
-        scopes: ['all'],
-      },
-      {
         key: 'maintenanceStandard',
         get name() {
           return tr('ui.equipment.text0009');
@@ -895,7 +881,7 @@ export function normalizeMenuGrants(
 export const maintenanceMenu = (kind: string) =>
   (
     ({
-      types: 'maintenanceType',
+      types: 'maintenanceStandard',
       standards: 'maintenanceStandard',
       plans: 'maintenancePlan',
       tasks: 'maintenanceTask',

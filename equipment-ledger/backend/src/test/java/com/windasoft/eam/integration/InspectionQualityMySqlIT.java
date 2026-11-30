@@ -186,7 +186,7 @@ class InspectionQualityMySqlIT {
         .when(maintenanceRepository)
         .list(TENANT);
     assertEquals(List.of(), maintenance.exportRows("types"));
-    Mockito.verify(permissions).require("maintenanceType", PermissionAction.EXPORT);
-    Mockito.verify(permissions).require("maintenanceType", PermissionAction.VIEW);
+    Mockito.verify(permissions).require("maintenanceStandard", PermissionAction.EXPORT);
+    Mockito.verify(permissions).require("maintenanceStandard", PermissionAction.VIEW);
   }
 }

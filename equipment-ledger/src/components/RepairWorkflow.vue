@@ -32,6 +32,7 @@ import AppLoadState from './common/AppLoadState.vue';
 import AppFormFooter from './common/AppFormFooter.vue';
 import AcceptanceResultPicker from './common/AcceptanceResultPicker.vue';
 import { AcceptanceDecision } from '../config/acceptance';
+import { EQUIPMENT_STATES } from '../config/equipment';
 import RepairUserPicker from './common/RepairUserPicker.vue';
 import TreeSelect from './TreeSelect.vue';
 import { useBaseDataStore } from '../stores/baseData';
@@ -56,6 +57,7 @@ const archiveReturn = computed(() => {
 const picker = ref(false),
   pickerPurpose = ref<'dispatch' | 'transfer' | 'collaborators'>('dispatch'),
   dialog = ref('');
+const acceptanceEquipmentStatus = ref('');
 const reason = ref(''),
   vendor = ref(''),
   score = ref(),
@@ -273,6 +275,7 @@ async function openDialog(kind: string, row?: api.MaterialRow | api.InstalledSpa
   // score.value = 5;
   acceptResult.value = AcceptanceDecision.ACCEPT;
   reviewAttachments.value = [];
+  acceptanceEquipmentStatus.value = '';
   quantity.value = 1;
   if (kind === 'material') {
     stockId.value = '';
@@ -305,7 +308,12 @@ async function submitDialog() {
       ElMessage.warning(tr('ui.equipment.text1088'));
       return;
     }
-    payload = { score: score.value, comment: comment.value, attachments: reviewAttachments.value };
+    if (!EQUIPMENT_STATES.some(state => state === acceptanceEquipmentStatus.value)) {
+      ElMessage.warning(tr('ui.validation.message8'));
+      return;
+    }
+    payload = { score: score.value, comment: comment.value, attachments: reviewAttachments.value,
+      equipmentStatus: acceptanceEquipmentStatus.value };
   }
   if (action === 'outsource') payload = { vendor: vendor.value, reason: reason.value };
   if (action === 'material') payload = { stockId: stockId.value, quantity: quantity.value };
@@ -349,6 +357,7 @@ const detailLabels: Record<string, string> = {
   result: '结果',
   prevention: '预防措施',
   collaborators: '协同处理人',
+  equipmentStatus: '设备状态',
   score: '评分',
   comment: '验收说明',
   vendor: '外协单位',
@@ -883,6 +892,10 @@ type TableColumnRow2 = NonNullable<ReturnType<typeof tableColumnRows2>>[number];
           ><label
             ><span>{{ tr('ui.equipment.text0454') }}</span>
             <AcceptanceResultPicker v-model="acceptResult" :disabled="busy" /></label
+          ><label><span>{{ tr('ui.equipment.text0111') }} <i>*</i></span>
+            <ElSelect v-model="acceptanceEquipmentStatus" :disabled="busy" :placeholder="tr('ui.validation.message8')">
+              <ElOption v-for="state in EQUIPMENT_STATES" :key="state" :value="state" :label="enumLabel('state', state)" />
+            </ElSelect></label
           ><label
             ><span>{{ tr('ui.equipment.text0177') }} <i>*</i></span
             ><ElInput

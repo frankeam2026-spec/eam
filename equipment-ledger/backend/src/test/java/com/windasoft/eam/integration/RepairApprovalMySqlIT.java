@@ -210,7 +210,46 @@ class RepairApprovalMySqlIT {
         db.queryForObject(
             "SELECT published_version FROM eam_business_schema WHERE tenant_id=10001 AND"
                 + " object_key='repair_report'",
-            Integer.class));
+            Integer.class), "故障");
+  }
+
+  RepairForm reportForm(String status) {
+    var f = form();
+    return new RepairForm(f.equipmentCode(), f.equipmentName(), f.department(), null,
+        f.severity(), f.description(), f.reporter(), f.assignee(), f.repairAction(),
+        f.downtimeMinutes(), f.attachments(), f.customFields(), f.customSchemaVersion(), status);
+  }
+
+  @Test
+  void reportWithoutFaultTypeSynchronizesLedgerAndPreservesSnapshot() {
+    var result = orders.create(reportForm("带病运行"));
+    assertEquals("带病运行", result.equipmentStatus());
+    assertEquals("", result.faultTypeId());
+    assertEquals("带病运行", db.queryForObject(
+        "SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
+    assertEquals(1, db.queryForObject(
+        "SELECT row_version FROM eam_equipment WHERE id=990410001", Integer.class));
+    var updated = orders.update(Long.parseLong(result.id()), reportForm("故障"), result.rowVersion());
+    assertEquals("故障", updated.equipmentStatus());
+    assertEquals("故障", db.queryForObject(
+        "SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
+    assertThrows(ResponseStatusException.class,
+        () -> orders.update(Long.parseLong(result.id()), reportForm("带病运行"), result.rowVersion()));
+    assertEquals("故障", db.queryForObject(
+        "SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
+  }
+
+  @Test
+  void invalidReportStateAndPermissionDenialDoNotChangeLedger() {
+    var previous = db.queryForObject(
+        "SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class);
+    for (String state : new String[] {null, "", "正常", "维修中"})
+      assertThrows(IllegalArgumentException.class, () -> orders.create(reportForm(state)));
+    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(permissions)
+        .checkRepair(any(RepairOrder.class), eq(PermissionAction.REPORT));
+    assertThrows(ResponseStatusException.class, () -> orders.create(reportForm("故障")));
+    assertEquals(previous, db.queryForObject(
+        "SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
   }
 
   long create() {
@@ -268,6 +307,8 @@ class RepairApprovalMySqlIT {
     long count =
         db.queryForObject(
             "SELECT COUNT(*) FROM eam_repair_order WHERE tenant_id=10001", Long.class);
+    String previousState = db.queryForObject(
+        "SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class);
     try {
       var transaction = new TransactionTemplate(transactions);
       assertThrows(
@@ -278,6 +319,10 @@ class RepairApprovalMySqlIT {
                     enable();
                     return create();
                   }));
+      assertEquals(previousState, db.queryForObject(
+          "SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
+      assertEquals(0, db.queryForObject(
+          "SELECT row_version FROM eam_equipment WHERE id=990410001", Integer.class));
       assertEquals(
           count,
           db.queryForObject(
@@ -362,7 +407,7 @@ class RepairApprovalMySqlIT {
         .when(permissions)
         .checkRepair(any(), eq(PermissionAction.EDIT));
     orders.update(id, form(), repairs.find(10001, id).getRowVersion());
-    verify(permissions, atLeastOnce()).checkRepair(any(), eq("报修"));
+    verify(permissions, atLeastOnce()).checkRepair(any(), eq(PermissionAction.REPORT));
     assertEquals(
         1,
         db.queryForObject(
@@ -743,7 +788,7 @@ class RepairApprovalMySqlIT {
               f.downtimeMinutes(),
               metadata,
               f.customFields(),
-              f.customSchemaVersion());
+              f.customSchemaVersion(), "故障");
       long order = create();
       // 模拟已有伪造关联；文件原归属仍是另一个租户，下载不能只信新关系。
       db.update(
@@ -823,4 +868,67 @@ class RepairApprovalMySqlIT {
             String.class,
             id));
   }
+  long pendingAcceptance() {
+    long id = create();
+    db.update("UPDATE eam_repair_order SET status='待验收',assignee_user_id=73001 WHERE id=?", id);
+    when(permissions.canAccept(any(SystemUser.class), any(RepairOrder.class))).thenReturn(true);
+    return id;
+  }
+
+  com.fasterxml.jackson.databind.node.ObjectNode review(String action, String status) {
+    var body = json.createObjectNode().put("action", action).put("score", 5).put("comment", "验收状态同步");
+    if (status != null) body.put("equipmentStatus", status);
+    return body;
+  }
+
+  @Test
+  void acceptanceAndReturnSynchronizeAllThreeEquipmentStatesAndKeepReportSnapshot() {
+    for (String action : List.of("accept", "reject", "return")) {
+      for (String status : List.of("正常", "带病运行", "故障")) {
+        long id = pendingAcceptance();
+        int version = repairs.find(10001, id).getRowVersion();
+        var result = repairWorkflow.action(id, version, review(action, status));
+        assertEquals(action.equals("accept") ? "已完成" : "处理中", result.getStatus());
+        assertEquals(status, db.queryForObject("SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
+        assertEquals("故障", repairs.find(10001, id).getEquipmentStatus());
+        assertEquals(status, db.queryForObject("SELECT JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.equipmentStatus')) FROM eam_repair_event WHERE order_id=? AND action=? ORDER BY id DESC LIMIT 1", String.class, id, action.equals("accept") ? "验收通过" : "验收打回"));
+        assertThrows(ResponseStatusException.class, () -> repairWorkflow.action(id, version, review(action, "正常")));
+        assertEquals(status, db.queryForObject("SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
+      }
+    }
+  }
+
+  @Test
+  void acceptanceRejectsMissingInvalidStateAndUnauthorizedCallerBeforeUpdatingEquipment() {
+    long id = pendingAcceptance();
+    int version = repairs.find(10001, id).getRowVersion();
+    int equipmentVersion = db.queryForObject("SELECT row_version FROM eam_equipment WHERE id=990410001", Integer.class);
+    for (String status : new String[] {null, "", "维修中", "正常 ", "报废"}) {
+      assertThrows(com.windasoft.eam.common.FieldValidationException.class,
+          () -> repairWorkflow.action(id, version, review("accept", status)));
+    }
+    when(permissions.canAccept(any(SystemUser.class), any(RepairOrder.class))).thenReturn(false);
+    assertThrows(ResponseStatusException.class, () -> repairWorkflow.action(id, version, review("accept", "正常")));
+    assertEquals("故障", db.queryForObject("SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
+    assertEquals(equipmentVersion, db.queryForObject("SELECT row_version FROM eam_equipment WHERE id=990410001", Integer.class));
+    assertEquals("待验收", repairs.find(10001, id).getStatus());
+  }
+
+  @Test
+  void lateAcceptanceAttachmentFailureRollsBackEquipmentVersionAndOrder() {
+    long id = pendingAcceptance();
+    int version = repairs.find(10001, id).getRowVersion();
+    int equipmentVersion = db.queryForObject("SELECT row_version FROM eam_equipment WHERE id=990410001", Integer.class);
+    var transaction = new TransactionTemplate(transactions);
+    transaction.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+    var body = review("accept", "正常");
+    body.set("attachments", json.createArrayNode().add(json.createObjectNode().put("id", "missing-acceptance-file")));
+    var invalid = assertThrows(com.windasoft.eam.common.LocalizedArgumentException.class,
+        () -> transaction.execute(s -> repairWorkflow.action(id, version, body)));
+    assertEquals("server.repair.message0038", invalid.messageRef().key());
+    assertEquals("故障", db.queryForObject("SELECT equipment_status FROM eam_equipment WHERE id=990410001", String.class));
+    assertEquals(equipmentVersion, db.queryForObject("SELECT row_version FROM eam_equipment WHERE id=990410001", Integer.class));
+    assertEquals("待验收", repairs.find(10001, id).getStatus());
+  }
+
 }

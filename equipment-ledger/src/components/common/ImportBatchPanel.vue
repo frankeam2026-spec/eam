@@ -42,6 +42,9 @@ const props = withDefaults(
   defineProps<{
     api: ImportApi;
     objectLabel: string;
+    instructions?: string;
+    previewKeys?: string[];
+    hiddenKeys?: string[];
     batchId?: string;
     maxRows?: number;
     maxMb?: number;
@@ -52,11 +55,18 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   'batch-change': [id: string];
+  completed: [batch: ImportBatch];
   'busy-change': [busy: boolean];
   back: [];
   'open-record': [row: ImportResultRow];
 }>();
 const batch = ref<ImportBatch>();
+const completed = new Set<string>();
+watch(() => batch.value, value => {
+  if (value?.state === ImportBatchStatus.SUCCEEDED && !completed.has(value.id)) {
+    completed.add(value.id); emit('completed', value);
+  }
+});
 const error = ref('');
 const downloading = ref(false);
 const uploading = ref(false);
@@ -102,10 +112,10 @@ const statusType = computed(() =>
       : 'info',
 );
 const columns = computed(() => {
-  const cols = preview.value?.columns || [];
+  const cols = (preview.value?.columns || []).filter(column => !props.hiddenKeys?.includes(column.key));
   if (allColumns.value) return cols;
   const wrong = new Set(preview.value?.data.flatMap((r) => r.issues.map((e) => e.field)) || []);
-  return cols.filter((c, i) => i < 8 || wrong.has(c.key));
+  return cols.filter((c, i) => (props.previewKeys ? props.previewKeys.includes(c.key) : i < 8) || wrong.has(c.key));
 });
 const previewAvailable = computed(
   () =>
@@ -136,7 +146,7 @@ async function download(report = false) {
   try {
     save(
       await (report && batch.value ? props.api.report(batch.value.id) : props.api.template()),
-      report ? '设备导入校验结果.xlsx' : `${props.objectLabel}导入模板.xlsx`,
+      report ? `${props.objectLabel}导入校验结果.xlsx` : `${props.objectLabel}导入模板.xlsx`,
     );
   } catch (e) {
     error.value = message(e);
@@ -158,7 +168,7 @@ async function refresh() {
     if (!alive || seq !== revision || stateSeq !== stateRevision) return;
     const changed = batch.value?.rowVersion !== value.rowVersion;
     batch.value = value;
-    if (changed && !['VALIDATING', 'IMPORTING'].includes(value.state)) {
+    if ((changed || !preview.value) && !['VALIDATING', 'IMPORTING'].includes(value.state)) {
       onlyErrors.value = value.errorRows > 0;
       page.value = 1;
       await loadRows();
@@ -264,6 +274,11 @@ async function confirm() {
       batch.value.rowVersion,
       confirmKey(batch.value.id),
     );
+    if (!['VALIDATING', 'IMPORTING'].includes(batch.value.state)) {
+      onlyErrors.value = batch.value.errorRows > 0;
+      page.value = 1;
+      await loadRows();
+    }
     schedule();
   } catch (e) {
     error.value = message(e);
@@ -315,7 +330,7 @@ onBeforeUnmount(() => {
       <section v-if="!batch" class="import-panel">
         <h2>{{ tr('ui.equipment.text0135') }}{{ objectLabel }}{{ tr('ui.equipment.text1435') }}</h2>
         <p class="import-description">
-          {{ tr('ui.equipment.text1436') }}
+          {{ instructions || tr('ui.equipment.text1436') }}
         </p>
         <ElUpload
           ref="uploader"
@@ -329,13 +344,13 @@ onBeforeUnmount(() => {
           class="import-upload"
           ><AppIcon name="Upload" />
           <div>{{ uploading ? tr('ui.equipment.text1437') : tr('ui.equipment.text1438') }}</div>
-          <small
+          <small v-if="!instructions"
             >{{ tr('ui.equipment.text1439') }}{{ maxMb }}{{ tr('ui.equipment.text1440') }}{{
               maxRows
             }}{{ tr('ui.equipment.text1441') }}</small
-          ></ElUpload
+          ><small v-else>{{ tr('imports.fileLimit', { maxMb, maxRows }) }}</small></ElUpload
         >
-        <p class="import-description">
+        <p v-if="!instructions" class="import-description">
           {{ tr('ui.equipment.text1442') }}
         </p>
       </section>
@@ -381,14 +396,14 @@ onBeforeUnmount(() => {
             type="info"
             :closable="false"
             show-icon
-            :title="`将新增${batch.totalRows}条${objectLabel}，其中${batch.autoNumberRows}条自动生成编号。当前尚未写入。`"
+            :title="tr('imports.ready', { count: batch.recordCount ?? batch.totalRows, rows: batch.totalRows, object: objectLabel, auto: batch.autoNumberRows })"
           />
           <ElAlert
             v-if="batch.state === ImportBatchStatus.INVALID"
             type="error"
             :closable="false"
             show-icon
-            :title="tr('ui.equipment.text1452')"
+            :title="tr('imports.invalid', { object: objectLabel })"
           />
           <ElAlert
             v-if="batch.state === ImportBatchStatus.SUCCEEDED"
